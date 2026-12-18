@@ -2,12 +2,13 @@
 
 Gardez ce dossier dans le même dépôt que le reste du TP. Discutez du découpage avant de créer les répertoires de vos services. Choisissez leurs noms à partir des responsabilités que vous leur confiez.
 
-## Version de départ implémentée
+## Prototype actuel
 
-Une première version de la proposition à trois services se trouve dans
-`services/` : `facturation/`, `location/` et `hebergement/`. Elle réutilise le
+Le prototype à trois services se trouve dans
+`services/` : `facturation/`, `location/` et `hebergement/`. Il réutilise le
 jeu `duo/jeu.mjs`; le monolithe de démonstration reste intact. Depuis la racine
 du dépôt, `docker compose up --build` démarre les services. Consultez
+`ETAT-DU-PROJET.md` pour le bilan réalisé et les prochaines étapes,
 `CONCEPTION.md` pour les contrats et limites actuels, puis les README de chaque
 service pour leurs routes.
 
