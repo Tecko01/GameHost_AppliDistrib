@@ -1,0 +1,16 @@
+{
+  "name": "infal112-gamehost-starter",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node monolithe/serveur.mjs",
+    "verifier": "node outils/verifier.mjs",
+    "agent": "node infrastructure/agent.mjs",
+    "test": "node --test tests/monolithe.test.mjs",
+    "test:docker": "node tests/docker.mjs",
+    "test:ui": "node tests/navigateur.cjs"
+  }
+}

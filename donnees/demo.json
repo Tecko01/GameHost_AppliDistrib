@@ -1,0 +1,6 @@
+{
+  "offre": { "nom": "Duo", "jeu": "Relais", "prix": 300, "joueurs": 2 },
+  "capacite": 1,
+  "profils": { "Sam": 1000, "Lou": 1000, "Alex": 250 },
+  "preparationMs": 1800
+}

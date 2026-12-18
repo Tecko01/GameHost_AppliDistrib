@@ -1,0 +1,32 @@
+# Fourni pour l'atelier sur les messages. Indépendant de la démo monolithique.
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: gamehost-tp
+    environment:
+      RABBITMQ_DEFAULT_USER: tp
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Utiliser node outils/broker.mjs demarrer}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    ports:
+      - "127.0.0.1:${TP_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${TP_GUI_PORT:-15672}:15672"
+    volumes:
+      - file:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 4s
+      timeout: 8s
+      retries: 20
+  exemple:
+    profiles: ["essai"]
+    build: .
+    environment:
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  default:
+    name: ${COMPOSE_PROJECT_NAME}_messages
+volumes:
+  file:

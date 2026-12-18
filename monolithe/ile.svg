@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 370" shape-rendering="crispEdges">
+<defs>
+ <g id="cloud" fill="white"><path d="M0 25h10V16h20V6h12V0h34v9h12v10h19v7h13v9H0Z"/><path fill="#dbf9ff" d="M10 35h110v4H10Z"/></g>
+ <g id="rock">
+  <path fill="#254587" d="M0 0h172v33h-12v20h-21v24h-16v19H87v-8H69v-8H42V65H24V44H11V30H0Z"/>
+  <path fill="#5675c0" d="M6 22h48v24h13v22H47V54H29V37H16V28H6Zm73 12h26v12H93v23H79Zm42 8h29v11h-15v18h-14Z"/>
+  <path fill="#7595e1" d="M10 20h50v12H30v8H19V29h-9Zm51 23h10v9H61Zm64-21h32v10h-32ZM49 54h9v8h-9Z"/>
+  <path fill="#183166" d="M0 17h172v11h-12v9h-29v-7h-17v13h-12V33H66v7H37V29H0Z"/>
+  <path fill="#1e927b" d="M0 0h172v20h-14v8h-24v-8h-18v11H98V16H76v10H52v-6H32v10H14V18H0Z"/>
+  <path fill="#43df9d" d="M0 0h172v12h-12v6h-22v-6h-26v9h-11v-9H71v5H47v-5H28v8h-9v-8H0Z"/>
+  <path fill="#b0ffa9" d="M0 0h172v6H0Z"/>
+  <path fill="#196372" d="M14 21h6v21h-6Zm127-2h6v31h-6Zm-4 30h6v11h-6Z"/>
+ </g>
+ <g id="bot">
+  <path fill="#172857" d="M30 0h14v11h-4v9h20v7h7v10h7v25h-7v6h-7v8h10v17H56v9h-17V90H28v12H10V91H2V76h7V65H2V30h7v-8h24V11h-3Z"/>
+  <path fill="currentColor" d="M34 3h7v5h-7ZM13 26h43v6h7v26h-7v6H13v-5H7V33h6Zm2 44h36v14H15Zm-9 10h7v8H6Zm50 0h9v8h-9ZM15 88h9v9h-9Zm28 0h9v9h-9Z"/>
+  <path fill="#fff" opacity=".8" d="M14 27h39v4H14zm-5 6h6v10H9Zm9 38h12v5H18Z"/>
+  <path fill="#253979" opacity=".4" d="M11 56h45v4H13Zm4 23h36v5H15Z"/>
+  <path fill="#182c5a" d="M23 36h41v21H23v-4h-4V40h4Z"/>
+  <path fill="#9ffff1" d="M30 40h7v12h-7Zm21 0h7v12h-7Z"/>
+  <path fill="#fff" d="M30 40h7v5h-7Zm21 0h7v5h-7Z"/>
+ </g>
+ <g id="spark" fill="#fff"><path d="M5 0h5v5h5v5h-5v5H5v-5H0V5h5Z"/></g>
+ <g id="key"><path fill="#24336a" d="M0 6h6V0h35v6h6v37h-6v6H6v-6H0Z"/><path fill="#a2a3e4" d="M4 8h38v33H4Z"/><path fill="#fff" d="M4 7h3V4h32v3h3v27h-4v3H8v-3H4Z"/></g>
+ <path id="arrow" fill="#404ed4" d="M-3-12h6v4h5v5h5v5H6v-4H3v14h-6V-2h-4v4h-6v-5h5v-5h5Z"/>
+</defs>
+<path fill="#86d8fa" d="M100 370v-79h36v-28h29v-17h39v18h28v-25h20v-28h24v-27h23v-22h40v29h22v18h31v-26h30v-34h47v28h22v19h19v-35h21v-18h22v-27h33v22h19v24h35v208Z"/>
+<path fill="#69b7ed" d="M67 370v-36h51v-28h71v-21h50v-16h23v-24h16v-25h25v-22h25v24h28v34h25v16h45v-30h25v-22h25v-22h37v31h20v24h27v-36h25v-27h55v180Z"/>
+<path fill="#4b8dd5" d="M137 370v-45h53v-16h56v17h40v-13h26v-31h32v-22h28v30h19v31h29v-7h32v-24h27v-22h27v-25h38v22h29v28h49v-23h18v100Z"/>
+<path fill="#fff6ac" d="M493 24h48v7h14v10h10v13h7v47h-7v13h-10v10h-14v8h-48v-8h-14v-10h-10v-13h-7V54h7V41h10V31h14Z"/>
+<path fill="#ffe584" d="M468 81h100v18h-8v13h-11v8h-18v6h-31v-6h-16v-8h-10V99h-6Z"/>
+<use xlink:href="#cloud" transform="translate(85 51) scale(.8)"/>
+<use xlink:href="#cloud" transform="translate(480 93) scale(1.45)"/>
+<use xlink:href="#cloud" transform="translate(285 165) scale(.67)"/>
+<use xlink:href="#cloud" transform="translate(6 191) scale(.72)"/>
+<use xlink:href="#cloud" transform="translate(308 326) scale(1.9)"/>
+<use xlink:href="#cloud" transform="translate(15 349) scale(1.4)"/>
+<g transform="translate(83 248)"><use xlink:href="#rock"/><path fill="#1a8b7b" d="M14 0v-24h7v12h7v-18h7v13h7V0Zm132 0v-12h7v-8h7V0Z"/>
+<use xlink:href="#bot" transform="translate(36 -114) scale(1.12)" color="#7883ff"/></g>
+<g transform="translate(387 212)"><use xlink:href="#rock"/><path fill="#19977b" d="M132 0v-26h8v7h7v-15h7v22h7V0ZM25 0v-13h7v13Z"/>
+<use xlink:href="#bot" transform="translate(128 -114) scale(-1.12 1.12)" color="#ffc03d"/></g>
+<path stroke="#fff" stroke-dasharray="7 7" stroke-width="4" fill="none" d="M250 232h26v-17h31v-13h46v-13h28"/>
+<g transform="translate(218 62)"><use xlink:href="#key"/><use xlink:href="#arrow" transform="translate(23 20)"/></g>
+<g transform="translate(275 43)"><use xlink:href="#key"/><use xlink:href="#arrow" transform="translate(23 20) rotate(90)"/></g>
+<g transform="translate(332 51)"><use xlink:href="#key"/><use xlink:href="#arrow" transform="translate(23 20) rotate(180)"/></g>
+<g transform="translate(389 34)"><use xlink:href="#key"/><use xlink:href="#arrow" transform="translate(23 20) rotate(-90)"/></g>
+<use xlink:href="#spark" x="202" y="126"/><use xlink:href="#spark" x="93" y="181"/><use xlink:href="#spark" x="546" y="148"/><use xlink:href="#spark" x="362" y="119"/><use xlink:href="#spark" x="317" y="252"/>
+</svg>

@@ -1,0 +1,10 @@
+.local/
+.tmp/
+node_modules/
+.env
+.env.*
+*.sqlite*
+*.log
+.vscode/
+.idea/
+.DS_Store

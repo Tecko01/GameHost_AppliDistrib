@@ -1,0 +1,13 @@
+# L'application existante. Créez votre propre déploiement dans projet/ à partir de M03.
+services:
+  monolithe:
+    build: .
+    ports:
+      - "127.0.0.1:${GAMEHOST_PORT:-3200}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - demo:/donnees
+volumes:
+  demo:

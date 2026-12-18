@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!monolithe/
+!monolithe/**
+!donnees/
+!donnees/demo.json
+!duo/
+!duo/jeu.mjs
+!duo/index.html

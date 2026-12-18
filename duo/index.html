@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Relais • GameHost Duo</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(ellipse at 75% 0, #173e54, transparent 58%), #0a1a29;
+        color: #f6fafb;
+        font-family: Arial, sans-serif;
+      }
+      main {
+        width: min(720px, 94vw);
+        padding: clamp(18px, 4vw, 36px);
+      }
+      header,
+      footer,
+      .progress {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header,
+      footer {
+        font-size: 0.86rem;
+        color: #afd1db;
+      }
+      header b {
+        letter-spacing: 0.13em;
+        color: #69e3cb;
+      }
+      header {
+        border-bottom: 1px solid #33556a;
+        padding-bottom: 22px;
+      }
+      h1 {
+        font-size: clamp(52px, 10vw, 94px);
+        margin: 34px 0 0;
+        letter-spacing: -0.055em;
+      }
+      h2 {
+        font-size: clamp(21px, 4vw, 30px);
+        margin: 16px 0 8px;
+      }
+      p {
+        font-size: 1.13rem;
+        line-height: 1.48;
+        color: #cbdee6;
+        margin: 0 0 26px;
+        min-height: 3em;
+      }
+      #steps {
+        display: flex;
+        gap: 6px;
+        flex: 1;
+      }
+      i {
+        height: 6px;
+        border-radius: 4px;
+        background: #325469;
+        flex: 1;
+      }
+      i.on {
+        background: #75ead2;
+      }
+      .progress {
+        font-size: 0.91rem;
+        color: #b5d3dd;
+        margin: 24px 0;
+      }
+      #code,
+      #keys {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        text-align: center;
+      }
+      #code span,
+      #keys button {
+        width: 24%;
+        font-size: clamp(32px, 8vw, 56px);
+        padding: 18px 0;
+        border-radius: 12px;
+        background: #19394c;
+        color: #82f9df;
+        border: 1px solid #416378;
+      }
+      button {
+        color: #102536;
+        background: #76efd4;
+        cursor: pointer;
+        font: 600 1rem Arial;
+        border: none;
+        padding: 14px 22px;
+        border-radius: 9px;
+      }
+      button:hover {
+        filter: brightness(1.13);
+      }
+      button:focus-visible {
+        outline: 3px solid #ffd499;
+      }
+      #keys {
+        margin-top: 16px;
+      }
+      #keys button {
+        background: #76efd4;
+        color: #0b2836;
+      }
+      #keys button:active {
+        transform: translateY(3px);
+      }
+      footer {
+        margin-top: 36px;
+        border-top: 1px solid #33556a;
+        padding-top: 15px;
+      }
+      #exit {
+        background: none;
+        color: #bcd9e2;
+        text-decoration: underline;
+        font-size: 0.86rem;
+        padding: 8px;
+      }
+      #hint {
+        color: #ffc692;
+        font-size: 0.97rem;
+        margin-top: 14px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><b>GAMEHOST / DUO</b><span id="room">SALLE LOCALE</span></header>
+      <h1>Relais</h1>
+      <div class="progress">
+        <div id="steps"></div>
+        <span id="score">0 / 5</span>
+      </div>
+      <h2 id="role">Une partie à deux</h2>
+      <p id="info">
+        L’un lit quatre directions à voix haute. L’autre les reproduit. Inversez les rôles à chaque
+        manche pour réussir cinq transmissions.
+      </p>
+      <div id="code" hidden></div>
+      <div id="keys" hidden></div>
+      <button id="start">Rejoindre la salle</button><button id="again" hidden>Rejouer</button>
+      <div id="hint" role="status"></div>
+      <footer>
+        <span id="who">Ouvrez cette adresse dans deux fenêtres.</span
+        ><button id="exit" hidden>Quitter</button>
+      </footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        glyph = ['↑', '→', '↓', '←'],
+        names = ['Haut', 'Droite', 'Bas', 'Gauche']
+      const seat = new URLSearchParams(location.search).get('joueur')
+      const tab = crypto.randomUUID()
+      // Les liens numérotés restent utilisables après fermeture. Les fenêtres du jeu
+      // autonome gardent chacune leur propre place, même sur une adresse identique.
+      const ticket = 'relais:' + location.pathname + ':' + (seat || 'auto')
+      function savedKey(value) {
+        try {
+          const storage = seat ? localStorage : sessionStorage
+          if (value === undefined) return storage.getItem(ticket) || ''
+          if (value) storage.setItem(ticket, value)
+          else if (storage.getItem(ticket) === key) storage.removeItem(ticket)
+        } catch {
+          // La partie reste jouable si le navigateur bloque le stockage.
+          return ''
+        }
+      }
+      let key = '',
+        state,
+        busy = false,
+        leaving = false,
+        err = ''
+      function disconnected(title, info, action) {
+        key = ''
+        state = undefined
+        document.title = title + ' · Relais'
+        for (const id of ['exit', 'keys', 'code', 'again']) $(id).hidden = true
+        $('role').textContent = title
+        $('info').textContent = info
+        $('hint').textContent = ''
+        $('who').textContent = seat ? 'Joueur ' + seat : ''
+        $('start').hidden = !action
+        $('start').textContent = action || ''
+      }
+      function show(s) {
+        state = s
+        if (key !== s.key) {
+          savedKey(s.key)
+          document.title = 'Joueur ' + (s.player + 1) + ' · Relais ' + s.room
+        }
+        key = s.key
+        const wait = s.count < 2,
+          done = s.round === 5,
+          speak = !!s.seq,
+          playing = !wait && !done
+        $('start').hidden = true
+        $('again').hidden = !done
+        $('exit').hidden = false
+        $('room').textContent = 'SALLE ' + s.room
+        $('who').textContent = 'Joueur ' + (s.player + 1) + ' sur 2'
+        $('role').textContent = done
+          ? 'Transmission réussie !'
+          : wait
+            ? 'En attente du binôme'
+            : speak
+              ? 'À vous de dicter'
+              : 'À vous de reproduire'
+        $('info').textContent = done
+          ? 'Les cinq codes ont été transmis. Vous pouvez rejouer ensemble.'
+          : wait
+            ? seat
+              ? 'Dans GameHost, ouvrez le lien « Joueur ' + (2 - s.player) + ' » pour démarrer à deux.'
+              : 'Ouvrez la même adresse dans une autre fenêtre et rejoignez cette salle.'
+            : speak
+              ? 'Annoncez les quatre directions dans l’ordre. Le deuxième écran reçoit votre séquence.'
+              : 'Écoutez les quatre directions et cliquez dans le même ordre. Utilisez aussi les flèches du clavier.'
+        $('code').hidden = !playing
+        $('keys').hidden = !playing || speak
+        $('score').textContent = s.round + ' / 5'
+        $('steps').innerHTML = Array.from(
+          { length: 5 },
+          (_, i) => '<i class="' + (i < s.round ? 'on' : '') + '"></i>',
+        ).join('')
+        $('code').innerHTML = Array.from(
+          { length: 4 },
+          (_, i) => '<span>' + (glyph[(s.seq || s.input)[i]] || '·') + '</span>',
+        ).join('')
+        $('hint').textContent = err || (s.mistakes ? 'Erreurs du duo · ' + s.mistakes : '')
+      }
+      const pending = []
+      async function request(path) {
+        if (busy) {
+          if (path === 'leave') leaving = true
+          return
+        }
+        busy = true
+        try {
+          const headers = { 'X-Duo': '1', 'X-Player': key, 'X-Tab': tab }
+          if (path === 'join') {
+            headers['X-Player'] = savedKey()
+            if (seat) headers['X-Seat'] = seat
+          }
+          const r = await fetch('./' + path, {
+            method: 'POST',
+            headers,
+            signal: AbortSignal.timeout(2000),
+          })
+          const s = await r.json()
+          if (r.status === 410 || r.status === 404) {
+            savedKey('')
+            return disconnected('Salle fermée', 'Revenez dans GameHost pour louer une autre salle.')
+          }
+          if (r.status === 409) {
+            if (s.code === 'reprise')
+              return disconnected(
+                s.message,
+                'Vous pouvez continuer là-bas ou reprendre ici.',
+                'Reprendre ici',
+              )
+            return disconnected(
+              s.message,
+              'Revenez dans l’onglet déjà connecté. Pour jouer ici, cliquez sur « Quitter » dans cet autre onglet. Si vous l’avez fermé, attendez jusqu’à 30 secondes.',
+              'Réessayer',
+            )
+          }
+          if (r.status === 401) {
+            savedKey('')
+            return disconnected(
+              'Connexion expirée',
+              'Rejoignez de nouveau cette salle.',
+              'Rejoindre la salle',
+            )
+          }
+          if (!r.ok) throw Error(s.message)
+          if (path === 'leave') {
+            savedKey('')
+            return disconnected(
+              'Place libérée',
+              'La salle reste ouverte pour le binôme.',
+              'Rejoindre la salle',
+            )
+          }
+          err = ''
+          show(s)
+        } catch (e) {
+          err = e.message
+          $('hint').textContent = err
+        } finally {
+          busy = false
+          if (leaving) {
+            leaving = false
+            pending.length = 0
+            if (key) request('leave')
+          } else if (err || !key || $('keys').hidden) pending.length = 0
+          else if (pending.length) press(pending.shift())
+        }
+      }
+      function press(n) {
+        if (!state || $('keys').hidden) return
+        if (busy) {
+          if (pending.length < 4) pending.push(n)
+          return
+        }
+        request('press/' + n + '/' + state.version)
+      }
+      names.forEach((v, n) => {
+        let b = document.createElement('button')
+        b.textContent = glyph[n]
+        b.setAttribute('aria-label', v)
+        b.onclick = () => press(n)
+        $('keys').append(b)
+      })
+      document.onkeydown = (e) => {
+        let i = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key)
+        if (i >= 0 && !e.repeat) {
+          e.preventDefault()
+          press(i)
+        }
+      }
+      $('start').onclick = () => request('join')
+      $('again').onclick = () => request('restart')
+      $('exit').onclick = () => request('leave')
+      if (seat || location.hash === '#jouer' || savedKey()) {
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+        request('join')
+      }
+      setInterval(() => {
+        if (key && !busy) request('state')
+      }, 450)
+    </script>
+  </body>
+</html>

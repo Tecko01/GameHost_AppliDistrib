@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GameHost · Relais</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <div class="brand"><img src="/logo.svg" alt="" width="42" height="38" />GameHost</div>
+        <div class="compte">
+          <span class="piece" aria-hidden="true"></span><strong id="solde">— crédits</strong
+          ><select id="profil" aria-label="Choisir le joueur"></select>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div class="intro">
+          <div class="formats"><span>2 joueurs</span><span>5 manches</span></div>
+          <h1>Relais</h1>
+          <p>
+            L’un dicte quatre flèches, l’autre les reproduit. Inversez les rôles à chaque manche pour
+            réussir le défi ensemble.
+          </p>
+          <button id="louer" class="fort" disabled>Louer une salle</button>
+          <div id="dispo"></div>
+        </div>
+        <img class="illustration" src="/ile.svg" alt="" />
+      </section>
+      <p id="message" role="status"></p>
+      <section id="actives" aria-live="polite"></section>
+      <section class="historique">
+        <h2>Mes locations</h2>
+        <div id="liste"></div>
+      </section>
+      <footer>
+        <span>GameHost · Démo locale <span id="session"></span></span
+        ><button id="reset">Nouvelle démo</button>
+      </footer>
+    </main>
+  </body>
+</html>
