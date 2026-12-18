@@ -1,13 +1,59 @@
-# L'application existante. Créez votre propre déploiement dans projet/ à partir de M03.
 services:
-  monolithe:
-    build: .
+  location:
+    build:
+      context: .
+      dockerfile: projet/services/location/Dockerfile
     ports:
-      - "127.0.0.1:${GAMEHOST_PORT:-3200}:8080"
+      - "127.0.0.1:${LOCATION_PORT:-3201}:8080"
+    environment:
+      CAPACITY: ${CAPACITY:-1}
+      ROOM_READY_DELAY_MS: ${ROOM_READY_DELAY_MS:-1800}
+      BILLING_URL: http://facturation:8081
+      HOSTING_URL: http://hebergement:8083
+      PUBLIC_HOSTING_URL: http://127.0.0.1:${HEBERGEMENT_PORT:-3204}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    volumes:
-      - demo:/donnees
+    volumes: [location-data:/data]
+    depends_on:
+      facturation:
+        condition: service_healthy
+    networks: [gamehost]
+  facturation:
+    build:
+      context: .
+      dockerfile: projet/services/facturation/Dockerfile
+    ports:
+      - "127.0.0.1:${BILLING_PORT:-3202}:8081"
+    environment:
+      INITIAL_BALANCES: '{"Sam":1000,"Lou":1000,"Alex":250}'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [facturation-data:/data]
+    networks: [gamehost]
+  hebergement:
+    build:
+      context: .
+      dockerfile: projet/services/hebergement/Dockerfile
+    ports:
+      - "127.0.0.1:${HEBERGEMENT_PORT:-3204}:8083"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [gamehost]
+  monolithe:
+    profiles: [demo]
+    build: .
+    ports: ["127.0.0.1:${GAMEHOST_PORT:-3200}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [demo-data:/donnees]
+    networks: [gamehost]
+networks:
+  gamehost:
 volumes:
-  demo:
+  location-data:
+  facturation-data:
+  demo-data:

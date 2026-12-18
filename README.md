@@ -19,17 +19,37 @@ Si vous avez déjà cette copie du dépôt public, lancez `git pull --ff-only` d
 
 **Pour développer en équipe**, une seule personne utilise [Use this template](https://github.com/LargeGaultier/infal112-gamehost-starter/generate) pour créer un dépôt de groupe et invite ses partenaires. Chacun clone alors l’adresse du **dépôt de l’équipe**. Dans cette copie, `git push` partage votre travail et `git pull --ff-only` récupère les changements de vos partenaires. Les évolutions du modèle original restent indépendantes.
 
-## Lancer le monolithe en une commande
+## Lancer le monolithe de démonstration
 
 Dans le dossier cloné, avec Docker Desktop démarré en mode Linux et Docker Compose installé, exécutez la commande suivante.
 
 ```sh
-docker compose up --build
+docker compose --profile demo up --build monolithe
 ```
 
 Ouvrez **[GameHost sur le port 3200](http://127.0.0.1:3200)**. Au premier lancement, Docker télécharge l’image de base. La démo fonctionne dans **un seul conteneur**. Le jeu y est déjà intégré. Vous pouvez laisser de côté l’agent et les autres outils du TP.
 
 Si vous avez Node.js 24 et préférez démarrer sans Docker, utilisez `node monolithe/serveur.mjs` à la place. L’adresse est identique. Aucune installation npm n’est nécessaire pour jouer. Choisissez un seul mode à la fois.
+
+## Lancer le projet en trois services
+
+L’espace `projet/services/` contient une première version de la plateforme en trois services métier : Facturation, Location et Hébergement. Depuis la racine, démarrez-les avec :
+
+```sh
+docker compose up --build
+```
+
+Location écoute sur `http://127.0.0.1:3201`, Facturation sur `http://127.0.0.1:3202` et Hébergement sur `http://127.0.0.1:3204`. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
+
+Un parcours de test rapide après le démarrage :
+
+```sh
+curl http://127.0.0.1:3201/offers
+curl -X POST http://127.0.0.1:3201/reservations -H "Content-Type: application/json" -d "{\"customerId\":\"Sam\",\"offerId\":\"duo\",\"requestId\":\"essai-1\"}"
+curl "http://127.0.0.1:3201/customers/Sam/reservations"
+```
+
+Les contrats et configurations sont décrits dans les README de [Facturation](projet/services/facturation/README.md), [Location](projet/services/location/README.md) et [Hébergement](projet/services/hebergement/README.md). Les tests locaux s’exécutent avec `npm run test:services`.
 
 ![Dans la démo, Sam vient de louer la salle Duo. Les deux liens ouvrent la même partie.](docs/partie.png)
 

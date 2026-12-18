@@ -23,17 +23,17 @@ const docker = (...args) =>
     env: { ...process.env, GAMEHOST_PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
   }).trim()
-const compose = (...args) => docker('compose', '-p', projet, ...args)
+const compose = (...args) => docker('compose', '--profile', 'demo', '-p', projet, ...args)
 const urlDemo = () => 'http://' + compose('port', 'monolithe', '8080')
 let agent,
   pile = false
 try {
   compose('config', '--quiet')
   pile = true
-  compose('up', '--build', '-d', '--wait', '--wait-timeout', '90')
+  compose('up', '--build', '-d', '--wait', '--wait-timeout', '90', 'monolithe')
   assert.equal(compose('ps', '-q').split(/\s+/).length, 1)
   await parcours(urlDemo())
-  compose('up', '--force-recreate', '-d', '--wait')
+  compose('up', '--force-recreate', '-d', '--wait', 'monolithe')
   const historique = await appel(urlDemo())
   assert.equal(historique.solde, 700)
   assert.equal(historique.locations[0].etat, 'fermée')
