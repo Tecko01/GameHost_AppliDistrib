@@ -39,7 +39,7 @@ L’espace `projet/services/` contient une première version de la plateforme en
 docker compose up --build
 ```
 
-Location écoute sur `http://127.0.0.1:3201`, Facturation sur `http://127.0.0.1:3202` et Hébergement sur `http://127.0.0.1:3204`. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
+Location écoute sur `http://127.0.0.1:3201`, Facturation sur `http://127.0.0.1:3202` et Hébergement sur `http://127.0.0.1:3204`. Hébergement possède l’inventaire et arbitre les allocations; Location débite avant de les demander. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
 
 Un parcours de test rapide après le démarrage :
 

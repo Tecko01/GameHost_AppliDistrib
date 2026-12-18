@@ -15,14 +15,11 @@ function erreur(code, message, status = 400) {
 
 export function createLocationServer({
   databasePath = process.env.DATABASE_PATH || './data/location.sqlite',
-  capacity = Number(process.env.CAPACITY || 1),
   roomDelayMs = Number(process.env.ROOM_READY_DELAY_MS || 1800),
   billingUrl = process.env.BILLING_URL || 'http://127.0.0.1:8081',
   hostingUrl = process.env.HOSTING_URL || 'http://127.0.0.1:8083',
   publicHostingUrl = process.env.PUBLIC_HOSTING_URL || 'http://127.0.0.1:3204',
 } = {}) {
-  if (!Number.isSafeInteger(capacity) || capacity < 1)
-    throw new Error('CAPACITY doit être un entier positif.')
   if (!Number.isSafeInteger(roomDelayMs) || roomDelayMs < 0 || roomDelayMs > 60000)
     throw new Error('ROOM_READY_DELAY_MS doit être compris entre 0 et 60000.')
 
@@ -48,6 +45,7 @@ export function createLocationServer({
     CREATE INDEX IF NOT EXISTS reservations_by_customer
       ON reservations(customer_id, created_at DESC);
   `)
+  db.prepare("UPDATE reservations SET status = 'pending_allocation' WHERE status = 'pending_hosting'").run()
 
   const json = (res, status, body) => {
     res.writeHead(status, {
@@ -101,7 +99,7 @@ export function createLocationServer({
           signal: AbortSignal.timeout(1200),
         })
         if (response.status === 404) {
-          row = updateStatus(row.id, 'pending_hosting')
+          row = updateStatus(row.id, 'pending_allocation')
         } else if (!response.ok) {
           throw new Error('Hébergement HTTP ' + response.status)
         } else {
@@ -113,7 +111,7 @@ export function createLocationServer({
         }
       } catch (e) {
         console.error('État Hébergement temporairement indisponible:', e.message)
-        row = updateStatus(row.id, 'pending_hosting')
+        row = updateStatus(row.id, 'pending_allocation')
       }
     }
     return {
@@ -173,7 +171,7 @@ export function createLocationServer({
       return { row, error: body.error }
     }
     if (!response.ok) throw new Error('Facturation HTTP ' + response.status)
-    return { row: updateStatus(row.id, 'pending_hosting') }
+    return { row: updateStatus(row.id, 'pending_allocation') }
   }
 
   async function rembourserLocation(row) {
@@ -189,6 +187,21 @@ export function createLocationServer({
       signal: AbortSignal.timeout(1500),
     })
     if (!response.ok) throw new Error('Remboursement Facturation HTTP ' + response.status)
+    const status = row.error_code === 'provisioning_failed' ? 'pending_release' : 'rejected'
+    row = updateStatus(row.id, status, {
+      errorCode: row.error_code,
+      errorMessage: row.error_message,
+    })
+    if (status === 'pending_release') return libererAllocation(row)
+    return row
+  }
+
+  async function libererAllocation(row) {
+    const response = await fetch(hostingUrl + '/rooms/' + row.id, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(1500),
+    })
+    if (!response.ok) throw new Error('Libération Hébergement HTTP ' + response.status)
     return updateStatus(row.id, 'rejected', {
       errorCode: row.error_code,
       errorMessage: row.error_message,
@@ -204,6 +217,14 @@ export function createLocationServer({
         return currentSnapshot(getReservation(row.id))
       }
     }
+    if (row.status === 'pending_release') {
+      try {
+        return currentSnapshot(await libererAllocation(row))
+      } catch (e) {
+        console.error('Libération Hébergement temporairement indisponible:', e.message)
+        return currentSnapshot(getReservation(row.id))
+      }
+    }
     if (row.status === 'pending_billing') {
       try {
         const debit = await envoyerFacturation(row)
@@ -214,7 +235,7 @@ export function createLocationServer({
         return currentSnapshot(getReservation(row.id))
       }
     }
-    if (row.status === 'pending_hosting') {
+    if (row.status === 'pending_allocation') {
       try {
         const response = await fetch(hostingUrl + '/rooms/' + row.id, {
           method: 'POST',
@@ -223,9 +244,24 @@ export function createLocationServer({
           signal: AbortSignal.timeout(1500),
         })
         const body = await response.json()
-        if (response.status === 422 && body?.error?.code === 'provisioning_failed') {
+        if (response.status === 409 && body?.error?.code === 'capacity_unavailable') {
           row = updateStatus(row.id, 'pending_refund', {
             errorCode: body.error.code,
+            errorMessage: body.error.message,
+          })
+          try {
+            return currentSnapshot(await rembourserLocation(row))
+          } catch (e) {
+            console.error('Remboursement temporairement indisponible:', e.message)
+            return currentSnapshot(getReservation(row.id))
+          }
+        }
+        if (
+          (response.status === 409 && body?.error?.code === 'allocation_closed') ||
+          (response.status === 422 && body?.error?.code === 'provisioning_failed')
+        ) {
+          row = updateStatus(row.id, 'pending_refund', {
+            errorCode: 'provisioning_failed',
             errorMessage: body.error.message,
           })
           try {
@@ -279,14 +315,6 @@ export function createLocationServer({
               throw erreur('idempotency_conflict', 'Cette demande existe déjà pour une autre offre.', 409)
             return duplicate
           }
-          const active = db
-            .prepare(`
-              SELECT COUNT(*) AS count FROM reservations
-              WHERE status IN ('pending_billing', 'pending_hosting', 'pending_refund', 'preparing', 'ready')
-            `)
-            .get().count
-          if (active >= capacity)
-            throw erreur('capacity_unavailable', 'Toutes les salles sont occupées.', 409)
           const now = Date.now()
           const reservation = {
             id: randomUUID(),
@@ -324,7 +352,9 @@ export function createLocationServer({
               ? 402
               : result.error?.code === 'account_not_found'
                 ? 404
-                : 502
+                : result.error?.code === 'capacity_unavailable'
+                  ? 409
+                  : 502
         } else if (result.status === 'ready') status = 201
         else if (result.status === 'closed') status = 200
         return json(res, status, result)
@@ -398,7 +428,7 @@ export function createLocationServer({
     const pending = db
       .prepare(`
         SELECT * FROM reservations
-        WHERE status IN ('pending_billing', 'pending_hosting', 'pending_refund')
+        WHERE status IN ('pending_billing', 'pending_allocation', 'pending_refund', 'pending_release')
         ORDER BY created_at LIMIT 20
       `)
       .all()

@@ -13,10 +13,13 @@ service pour leurs routes.
 
 Les tests de ces services, sans Docker, s’exécutent depuis la racine avec
 `npm run test:services`. Facturation possède les comptes et opérations
-financières; Location possède les offres, les réservations, la capacité et
-l’historique; Hébergement possède les salles et leur état technique. La version
-actuelle utilise des appels HTTP directs. La migration de la saga vers RabbitMQ
-reste une étape ultérieure du TP.
+financières; Location possède les offres, les réservations et l’historique;
+Hébergement possède et arbitre la capacité ainsi que les allocations de salles.
+Location débite avant de demander une allocation et compense un refus définitif
+par un remboursement. La décision est consignée dans
+`decisions/ADR-001-capacite-hebergement.md`. La version actuelle utilise des
+appels HTTP directs. La migration de la saga vers RabbitMQ reste une étape
+ultérieure du TP.
 
 - En M01 et M02, complétez le [carnet de conception](CONCEPTION.md). Un croquis photographié est suffisant s’il reste lisible par l’autre membre du groupe.
 - En M03, ajoutez ici les sources et la configuration pour exécuter votre projet sur un deuxième poste. Le monolithe fourni reste disponible avec le profil Compose `demo`.

@@ -47,7 +47,10 @@ async function fixture(
         res.writeHead(404)
         res.end(JSON.stringify({ error: { code: 'room_not_found', message: 'Salle introuvable.' } }))
       })
-    : createHostingServer()
+    : createHostingServer({
+        databasePath: join(directory, 'hosting.sqlite'),
+        capacity: 1,
+      })
   const hostingUrl = await start(hostingServer)
   const billingServer = createBillingServer({
     databasePath: join(directory, 'billing.sqlite'),
@@ -56,7 +59,6 @@ async function fixture(
   const billingUrl = await start(billingServer)
   const locationServer = createLocationServer({
     databasePath: join(directory, 'location.sqlite'),
-    capacity: 1,
     roomDelayMs: 0,
     billingUrl: billingAvailable ? billingUrl : 'http://127.0.0.1:1',
     hostingUrl: hostingAvailable ? hostingUrl : 'http://127.0.0.1:1',
@@ -140,7 +142,7 @@ test('deux demandes concurrentes ne peuvent pas obtenir la dernière salle', asy
   assert.equal(balances.reduce((sum, value) => sum + value, 0), 1700)
 })
 
-test('Facturation indisponible laisse la location en attente et retient la capacité', async (t) => {
+test('Facturation indisponible laisse les demandes en attente sans attribuer de capacité', async (t) => {
   const { locationUrl } = await fixture(t, { billingAvailable: false })
   const pending = await request(locationUrl + '/reservations', {
     customerId: 'Sam',
@@ -149,15 +151,16 @@ test('Facturation indisponible laisse la location en attente et retient la capac
   })
   assert.equal(pending.status, 202)
   assert.equal(pending.body.status, 'pending_billing')
-  const blocked = await request(locationUrl + '/reservations', {
+  const second = await request(locationUrl + '/reservations', {
     customerId: 'Lou',
     offerId: 'duo',
     requestId: 'lou-pending',
   })
-  assert.equal(blocked.status, 409)
+  assert.equal(second.status, 202)
+  assert.equal(second.body.status, 'pending_billing')
 })
 
-test('Hébergement indisponible conserve la réservation après le débit', async (t) => {
+test('Hébergement indisponible conserve la demande après débit sans attribuer de salle', async (t) => {
   const { locationUrl, billingUrl } = await fixture(t, { hostingAvailable: false })
   const pending = await request(locationUrl + '/reservations', {
     customerId: 'Sam',
@@ -165,14 +168,8 @@ test('Hébergement indisponible conserve la réservation après le débit', asyn
     requestId: 'sam-host-pending',
   })
   assert.equal(pending.status, 202)
-  assert.equal(pending.body.status, 'pending_hosting')
+  assert.equal(pending.body.status, 'pending_allocation')
   assert.equal((await request(billingUrl + '/accounts/Sam')).body.balance, 700)
-  const blocked = await request(locationUrl + '/reservations', {
-    customerId: 'Lou',
-    offerId: 'duo',
-    requestId: 'lou-host-pending',
-  })
-  assert.equal(blocked.status, 409)
 })
 
 test('échec définitif d’hébergement déclenche un remboursement avant de libérer la capacité', async (t) => {

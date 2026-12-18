@@ -6,7 +6,6 @@ services:
     ports:
       - "127.0.0.1:${LOCATION_PORT:-3201}:8080"
     environment:
-      CAPACITY: ${CAPACITY:-1}
       ROOM_READY_DELAY_MS: ${ROOM_READY_DELAY_MS:-1800}
       BILLING_URL: http://facturation:8081
       HOSTING_URL: http://hebergement:8083
@@ -38,9 +37,12 @@ services:
       dockerfile: projet/services/hebergement/Dockerfile
     ports:
       - "127.0.0.1:${HEBERGEMENT_PORT:-3204}:8083"
+    environment:
+      CAPACITY: ${CAPACITY:-1}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    volumes: [hebergement-data:/data]
     networks: [gamehost]
   monolithe:
     profiles: [demo]
@@ -56,4 +58,5 @@ networks:
 volumes:
   location-data:
   facturation-data:
+  hebergement-data:
   demo-data:
