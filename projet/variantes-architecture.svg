@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1120" viewBox="0 0 1600 1120" role="img" aria-labelledby="title description">
+  <title id="title">Deux variantes d’architecture GameHost à trois services</title>
+  <desc id="description">Comparaison de deux découpages avec exactement les services Facturation, Location et Hébergement. La variante A confie l’allocation commerciale à Location; la variante B la confie à Hébergement.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <style>
+      .bg { fill: #f3f6fb; }
+      .panel { fill: #fff; stroke: #d7deea; stroke-width: 2; }
+      .card { fill: #fff; stroke-width: 3; rx: 18; }
+      .billing { stroke: #5263c5; }
+      .location { stroke: #15806d; }
+      .hosting { stroke: #cb7a28; }
+      .title { font: 700 30px "Segoe UI", Arial, sans-serif; fill: #17233c; }
+      .subtitle { font: 400 17px "Segoe UI", Arial, sans-serif; fill: #526078; }
+      .service { font: 700 23px "Segoe UI", Arial, sans-serif; fill: #17233c; }
+      .label { font: 700 15px "Segoe UI", Arial, sans-serif; fill: #334155; }
+      .body { font: 400 15px "Segoe UI", Arial, sans-serif; fill: #334155; }
+      .exchange { font: 600 13px "Segoe UI", Arial, sans-serif; fill: #27364e; }
+      .foot { font: 400 15px "Segoe UI", Arial, sans-serif; fill: #475569; }
+      .line { stroke: #334155; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .divider { stroke: #e6eaf1; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1600" height="1120"/>
+  <text class="title" x="55" y="52">GameHost — deux variantes, trois services métier</text>
+  <text class="subtitle" x="55" y="82">Les décisions et les données changent de propriétaire; les noms des services restent identiques.</text>
+
+  <rect class="panel" x="35" y="105" width="1530" height="445" rx="22"/>
+  <text class="title" x="65" y="150">A · Location arbitre la capacité</text>
+  <text class="subtitle" x="65" y="178">Location décide qui obtient la dernière salle; Hébergement fournit et arrête la salle.</text>
+
+  <rect class="card billing" x="50" y="215" width="380" height="280" rx="18"/>
+  <text class="service" x="75" y="253">FACTURATION</text>
+  <line class="divider" x1="75" y1="268" x2="405" y2="268"/>
+  <text class="label" x="75" y="299">DÉCIDE</text>
+  <text class="body" x="75" y="324">Solde suffisant; débit et</text>
+  <text class="body" x="75" y="346">remboursement idempotents.</text>
+  <text class="label" x="75" y="386">POSSÈDE</text>
+  <text class="body" x="75" y="411">Comptes, soldes et journal</text>
+  <text class="body" x="75" y="433">des opérations financières.</text>
+
+  <rect class="card location" x="610" y="215" width="380" height="280" rx="18"/>
+  <text class="service" x="635" y="253">LOCATION</text>
+  <line class="divider" x1="635" y1="268" x2="965" y2="268"/>
+  <text class="label" x="635" y="299">DÉCIDE</text>
+  <text class="body" x="635" y="324">Prix accepté, capacité attribuée,</text>
+  <text class="body" x="635" y="346">création et état de location.</text>
+  <text class="label" x="635" y="386">POSSÈDE</text>
+  <text class="body" x="635" y="411">Offres, capacité, locations,</text>
+  <text class="body" x="635" y="433">prix figé et historique.</text>
+
+  <rect class="card hosting" x="1170" y="215" width="380" height="280" rx="18"/>
+  <text class="service" x="1195" y="253">HÉBERGEMENT</text>
+  <line class="divider" x1="1195" y1="268" x2="1525" y2="268"/>
+  <text class="label" x="1195" y="299">DÉCIDE</text>
+  <text class="body" x="1195" y="324">Salle prête ou non; arrêt</text>
+  <text class="body" x="1195" y="346">effectif, pas l’allocation commerciale.</text>
+  <text class="label" x="1195" y="386">POSSÈDE</text>
+  <text class="body" x="1195" y="411">Instances, adresses et états</text>
+  <text class="body" x="1195" y="433">techniques des salles.</text>
+
+  <path class="line" d="M430 330 L602 330"/>
+  <path class="line" d="M610 366 L438 366"/>
+  <text class="exchange" text-anchor="middle" x="516" y="310">Débit / remboursement</text>
+  <text class="exchange" text-anchor="middle" x="516" y="391">Résultat financier</text>
+  <path class="line" d="M990 330 L1162 330"/>
+  <path class="line" d="M1170 366 L998 366"/>
+  <text class="exchange" text-anchor="middle" x="1076" y="310">Provisionner / arrêter</text>
+  <text class="exchange" text-anchor="middle" x="1076" y="391">Prête / arrêt confirmé</text>
+
+  <rect class="panel" x="35" y="575" width="1530" height="465" rx="22"/>
+  <text class="title" x="65" y="620">B · Hébergement arbitre la capacité</text>
+  <text class="subtitle" x="65" y="648">La décision d’attribution passe de Location à Hébergement; Location orchestre les résultats.</text>
+
+  <rect class="card billing" x="50" y="685" width="380" height="300" rx="18"/>
+  <text class="service" x="75" y="723">FACTURATION</text>
+  <line class="divider" x1="75" y1="738" x2="405" y2="738"/>
+  <text class="label" x="75" y="769">DÉCIDE</text>
+  <text class="body" x="75" y="794">Solde suffisant; débit et</text>
+  <text class="body" x="75" y="816">remboursement idempotents.</text>
+  <text class="label" x="75" y="856">POSSÈDE</text>
+  <text class="body" x="75" y="881">Comptes, soldes et journal</text>
+  <text class="body" x="75" y="903">des opérations financières.</text>
+
+  <rect class="card location" x="610" y="685" width="380" height="300" rx="18"/>
+  <text class="service" x="635" y="723">LOCATION</text>
+  <line class="divider" x1="635" y1="738" x2="965" y2="738"/>
+  <text class="label" x="635" y="769">DÉCIDE</text>
+  <text class="body" x="635" y="794">Prix accepté, demande et</text>
+  <text class="body" x="635" y="816">coordination de la location.</text>
+  <text class="label" x="635" y="856">POSSÈDE</text>
+  <text class="body" x="635" y="881">Offres, locations, prix figé,</text>
+  <text class="body" x="635" y="903">historique et id. d’allocation;</text>
+  <text class="body" x="635" y="925">pas la source de vérité capacité.</text>
+
+  <rect class="card hosting" x="1170" y="685" width="380" height="300" rx="18"/>
+  <text class="service" x="1195" y="723">HÉBERGEMENT</text>
+  <line class="divider" x1="1195" y1="738" x2="1525" y2="738"/>
+  <text class="label" x="1195" y="769">DÉCIDE</text>
+  <text class="body" x="1195" y="794">Allocation exclusive, salle prête,</text>
+  <text class="body" x="1195" y="816">arrêt et libération de capacité.</text>
+  <text class="label" x="1195" y="856">POSSÈDE</text>
+  <text class="body" x="1195" y="881">Capacité, allocations, instances,</text>
+  <text class="body" x="1195" y="903">adresses et états techniques.</text>
+
+  <path class="line" d="M430 805 L602 805"/>
+  <path class="line" d="M610 841 L438 841"/>
+  <text class="exchange" text-anchor="middle" x="516" y="785">Débit / remboursement</text>
+  <text class="exchange" text-anchor="middle" x="516" y="866">Résultat financier</text>
+  <path class="line" d="M990 805 L1162 805"/>
+  <path class="line" d="M1170 841 L998 841"/>
+  <text class="exchange" text-anchor="middle" x="1076" y="785">Allouer / libérer</text>
+  <text class="exchange" text-anchor="middle" x="1076" y="866">Attribuée / refusée / état</text>
+
+  <text class="foot" x="65" y="1075">Dans les deux variantes : Location conserve l’historique; la dernière capacité n’a qu’un seul service propriétaire.</text>
+</svg>

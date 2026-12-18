@@ -2,8 +2,24 @@
 
 Gardez ce dossier dans le même dépôt que le reste du TP. Discutez du découpage avant de créer les répertoires de vos services. Choisissez leurs noms à partir des responsabilités que vous leur confiez.
 
+## Version de départ implémentée
+
+Une première version de la proposition à trois services se trouve dans
+`services/` : `facturation/`, `location/` et `hebergement/`. Elle réutilise le
+jeu `duo/jeu.mjs`; le monolithe de démonstration reste intact. Depuis la racine
+du dépôt, `docker compose up --build` démarre les services. Consultez
+`CONCEPTION.md` pour les contrats et limites actuels, puis les README de chaque
+service pour leurs routes.
+
+Les tests de ces services, sans Docker, s’exécutent depuis la racine avec
+`npm run test:services`. Facturation possède les comptes et opérations
+financières; Location possède les offres, les réservations, la capacité et
+l’historique; Hébergement possède les salles et leur état technique. La version
+actuelle utilise des appels HTTP directs. La migration de la saga vers RabbitMQ
+reste une étape ultérieure du TP.
+
 - En M01 et M02, complétez le [carnet de conception](CONCEPTION.md). Un croquis photographié est suffisant s’il reste lisible par l’autre membre du groupe.
-- En M03, ajoutez ici les sources et la configuration pour exécuter votre propre projet sur un deuxième poste. Le fichier Compose à la racine du dépôt appartient à la démo.
+- En M03, ajoutez ici les sources et la configuration pour exécuter votre projet sur un deuxième poste. Le monolithe fourni reste disponible avec le profil Compose `demo`.
 - En M04, montrez un échange réel entre vos programmes.
 - En M05, démontrez une location, une partie à deux et un arrêt. [Le fournisseur de salles](../docs/FOURNISSEUR.md) est disponible si vous souhaitez l’utiliser.
 - À la fin de M05, testez [RabbitMQ](../docs/RABBITMQ.md). Le jour 2, faites circuler les commandes et les événements de la saga par le broker, y compris les compensations. Le jour 3, vérifiez le résultat après une coupure réelle du broker.
