@@ -23,6 +23,14 @@ du jeu répond alors `200`. Les allocations actives et leur état de préparatio
 sont restaurés après redémarrage. La progression du jeu reste en mémoire et
 repart à zéro, comme dans la démo existante.
 
+## Messages RabbitMQ
+
+Quand `RABBITMQ_ENABLED=true`, Hébergement consomme `hosting.allocate` et
+publie `hosting.allocated`, `hosting.capacity_refused` ou
+`hosting.provisioning_failed`. L’allocation passe par la même transaction
+SQLite que l’API HTTP; la décision de capacité est donc partagée entre les deux
+modes.
+
 ## Configuration et exécution
 
 - `PORT` (8083), `HOST` (0.0.0.0)

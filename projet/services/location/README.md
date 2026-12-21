@@ -26,13 +26,15 @@ compensation du débit. Une demande
 répétée avec la même clé retrouve la même location. Le prix vient de l’offre,
 jamais du client.
 
-Les appels internes sont `POST /charges` vers Facturation, puis
-`POST /rooms/{reservationId}` vers Hébergement. `409 capacity_unavailable` et
-`422 provisioning_failed` déclenchent `POST /refunds`; après une erreur de
-fourniture, Location attend également la confirmation de libération. Une
-indisponibilité temporaire laisse la location en attente. La fermeture appelle
-`DELETE /rooms/{reservationId}`; Hébergement ne libère la capacité qu’après
-l’arrêt effectif. Les erreurs utilisent
+Avec RabbitMQ activé, Location publie `billing.charge` et, après réception de
+`billing.charged`, publie `hosting.allocate`. Un refus de capacité ou un échec
+définitif publie `billing.refund`; les événements de réponse actualisent l’état
+de la réservation. Les identifiants de réservation/opération assurent les
+reprises idempotentes. `RABBITMQ_ENABLED=false` sélectionne le parcours HTTP
+direct (`POST /charges`, `POST /rooms/{reservationId}` et `POST /refunds`).
+La fermeture appelle `DELETE /rooms/{reservationId}` dans les deux modes;
+Hébergement ne libère la capacité qu’après l’arrêt effectif. Les erreurs HTTP
+utilisent
 `{"error":{"code":"...","message":"..."}}`.
 
 ## Configuration et exécution

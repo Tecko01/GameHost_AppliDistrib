@@ -70,6 +70,18 @@ Les erreurs interservices utilisent le format
 `{"error":{"code":"...","message":"..."}}`. Un timeout ou une indisponibilité
 n’est pas traité comme un échec définitif.
 
+## Échanges RabbitMQ
+
+Le parcours asynchrone utilise l’échange topic durable `gamehost.saga`. Les
+commandes `billing.charge` et `billing.refund` sont traitées par Facturation;
+Hébergement traite `hosting.allocate`. Les réponses sont les événements
+`billing.charged`, `billing.charge_declined`, `billing.refunded`,
+`hosting.allocated`, `hosting.capacity_refused` et
+`hosting.provisioning_failed`. Les messages sont persistants, publiés avec
+confirmation du broker et consommés via des files durables. Les files de
+Facturation et d’Hébergement utilisent les opérations idempotentes existantes.
+Le parcours HTTP est sélectionnable avec `RABBITMQ_ENABLED=false`.
+
 ## Règles métier couvertes
 
 Les repères ci-dessous viennent de [la mission du TP](../docs/MISSION.md).
@@ -123,9 +135,10 @@ survit à son redémarrage et qu’elle bloque une seconde attribution.
 
 ## Limites actuelles et prochaines étapes
 
-- **RabbitMQ :** les échanges interservices et les reprises utilisent encore
-  HTTP direct. Il reste à faire circuler les commandes, événements et
-  compensations par le broker, puis à tester une coupure réelle.
+- **RabbitMQ :** les commandes et événements de la saga circulent par RabbitMQ
+  dans le parcours testé; l’ancien parcours HTTP reste sélectionnable en
+  désactivant le broker. Les coupures et reprises du broker restent à éprouver
+  explicitement.
 - **Performance :** aucun test de charge n’a encore vérifié le scénario du
   vendredi de la mission (100 commandes/minute et au moins 95 consultations
   rapides sur 100).

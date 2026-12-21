@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { createSagaMessaging } from '../../messaging.mjs'
 
 const offres = { duo: { id: 'duo', nom: 'Duo', jeu: 'Relais', prix: 300, joueurs: 2 } }
 const identifiantValide = (valeur) =>
@@ -344,7 +345,24 @@ export function createLocationServer({
           )
           return reservation
         })
-        const result = await traiterReservation(row)
+        let result
+        if (messaging) {
+          await messaging.publish(
+            'billing.charge',
+            {
+              operationId: row.id + '-charge',
+              reservationId: row.id,
+              customerId: row.customer_id,
+              amount: row.price,
+            },
+            row.id + '-charge',
+          )
+          result = await currentSnapshot(row)
+        } else if (process.env.RABBITMQ_ENABLED === 'true') {
+          result = await currentSnapshot(row)
+        } else {
+          result = await traiterReservation(row)
+        }
         let status = 202
         if (result.status === 'rejected') {
           status =
@@ -424,6 +442,116 @@ export function createLocationServer({
     }
   })
 
+  let messaging
+  async function setupMessaging(channel) {
+    messaging = channel
+    await messaging.consume(
+      'location.billing.events',
+      ['billing.charged', 'billing.charge_declined', 'billing.refunded'],
+      async (event) => {
+        const row = db.prepare('SELECT * FROM reservations WHERE id = ?').get(event.reservationId)
+        if (!row) return
+
+        if (event.type === 'billing.charged' && row.status === 'pending_billing') {
+          updateStatus(row.id, 'pending_allocation')
+          await messaging.publish(
+            'hosting.allocate',
+            { reservationId: row.id, delayMs: roomDelayMs },
+            row.id + '-allocate',
+          )
+        } else if (event.type === 'billing.charge_declined' && row.status === 'pending_billing') {
+          updateStatus(row.id, 'rejected', {
+            errorCode: event.error?.code || 'insufficient_funds',
+            errorMessage: event.error?.message || 'Solde insuffisant pour cette location.',
+          })
+        } else if (event.type === 'billing.refunded') {
+          updateStatus(row.id, 'rejected', {
+            errorCode: row.error_code,
+            errorMessage: row.error_message,
+          })
+        }
+      },
+    )
+    await messaging.consume(
+      'location.hosting.events',
+      ['hosting.allocated', 'hosting.capacity_refused', 'hosting.provisioning_failed'],
+      async (event) => {
+        const row = db.prepare('SELECT * FROM reservations WHERE id = ?').get(event.reservationId)
+        if (!row) return
+
+        if (event.type === 'hosting.allocated') {
+          updateStatus(row.id, event.status === 'ready' ? 'ready' : 'preparing', {
+            readyAt: event.readyAt,
+          })
+        } else if (row.status === 'pending_allocation') {
+          updateStatus(row.id, 'pending_refund', {
+            errorCode: event.error?.code || event.type,
+            errorMessage: event.error?.message || event.type,
+          })
+          await messaging.publish(
+            'billing.refund',
+            {
+              operationId: row.id + '-refund',
+              reservationId: row.id,
+              customerId: row.customer_id,
+              amount: row.price,
+            },
+            row.id + '-refund',
+          )
+        }
+      },
+    )
+    const pending = db.prepare(`
+      SELECT * FROM reservations
+      WHERE status IN ('pending_billing', 'pending_allocation', 'pending_refund')
+      ORDER BY created_at LIMIT 20
+    `).all()
+    for (const row of pending) {
+      if (row.status === 'pending_billing') {
+        await messaging.publish(
+          'billing.charge',
+          {
+            operationId: row.id + '-charge',
+            reservationId: row.id,
+            customerId: row.customer_id,
+            amount: row.price,
+          },
+          row.id + '-charge',
+        )
+      } else if (row.status === 'pending_allocation') {
+        await messaging.publish(
+          'hosting.allocate',
+          { reservationId: row.id, delayMs: roomDelayMs },
+          row.id + '-allocate',
+        )
+      } else if (row.status === 'pending_refund') {
+        await messaging.publish(
+          'billing.refund',
+          {
+            operationId: row.id + '-refund',
+            reservationId: row.id,
+            customerId: row.customer_id,
+            amount: row.price,
+          },
+          row.id + '-refund',
+        )
+      }
+    }
+  }
+
+  if (process.env.RABBITMQ_ENABLED === 'true') {
+    createSagaMessaging({
+      url: process.env.RABBITMQ_URL,
+      password: process.env.RABBIT_PASSWORD,
+      onReconnect: setupMessaging,
+    }).then((instance) => {
+      messaging = instance
+      console.log('Location connectée à RabbitMQ')
+    }).catch((error) => {
+      console.error('RabbitMQ temporairement indisponible:', error.message)
+    })
+  }
+
   const retry = setInterval(() => {
     const pending = db
       .prepare(`
@@ -432,14 +560,49 @@ export function createLocationServer({
         ORDER BY created_at LIMIT 20
       `)
       .all()
-    for (const row of pending) traiterReservation(row).catch((e) => {
-      console.error('Reprise de location différée:', e.message)
-    })
+    for (const row of pending) {
+      if (messaging) {
+        if (row.status === 'pending_billing') {
+          messaging.publish(
+            'billing.charge',
+            {
+              operationId: row.id + '-charge',
+              reservationId: row.id,
+              customerId: row.customer_id,
+              amount: row.price,
+            },
+            row.id + '-charge',
+          ).catch((e) => console.error('Reprise du débit différée:', e.message))
+        } else if (row.status === 'pending_allocation') {
+          messaging.publish(
+            'hosting.allocate',
+            { reservationId: row.id, delayMs: roomDelayMs },
+            row.id + '-allocate',
+          ).catch((e) => console.error('Reprise de l’allocation différée:', e.message))
+        } else if (row.status === 'pending_refund') {
+          messaging.publish(
+            'billing.refund',
+            {
+              operationId: row.id + '-refund',
+              reservationId: row.id,
+              customerId: row.customer_id,
+              amount: row.price,
+            },
+            row.id + '-refund',
+          ).catch((e) => console.error('Reprise du remboursement différée:', e.message))
+        }
+      } else {
+        traiterReservation(row).catch((e) => {
+          console.error('Reprise de location différée:', e.message)
+        })
+      }
+    }
   }, 2000)
   retry.unref()
   server.on('close', () => {
     clearInterval(retry)
     db.close()
+    messaging?.close().catch(() => {})
   })
   return server
 }

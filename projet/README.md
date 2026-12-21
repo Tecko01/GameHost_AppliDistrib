@@ -19,8 +19,8 @@ Hébergement possède et arbitre la capacité ainsi que les allocations de salle
 Location débite avant de demander une allocation et compense un refus définitif
 par un remboursement. La décision est consignée dans
 `decisions/ADR-001-capacite-hebergement.md`. La version actuelle utilise des
-appels HTTP directs. La migration de la saga vers RabbitMQ reste une étape
-ultérieure du TP.
+messages RabbitMQ pour le parcours de réservation; `RABBITMQ_ENABLED=false`
+permet de sélectionner l’ancien parcours HTTP.
 
 - En M01 et M02, complétez le [carnet de conception](CONCEPTION.md). Un croquis photographié est suffisant s’il reste lisible par l’autre membre du groupe.
 - En M03, ajoutez ici les sources et la configuration pour exécuter votre projet sur un deuxième poste. Le monolithe fourni reste disponible avec le profil Compose `demo`.

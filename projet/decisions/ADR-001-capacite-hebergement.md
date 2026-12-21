@@ -55,8 +55,10 @@ historique est conservé.
 - SQLite et une instance Hébergement suffisent à la démonstration. La
   réplication horizontale exigera un stockage partagé avec transactions
   atomiques; plusieurs bases locales ne garantiraient pas l’exclusion mutuelle.
-- Les appels interservices sont HTTP dans cette première version. Le passage à
-  RabbitMQ pour la saga et sa reprise reste une étape ultérieure du TP.
+- Le prototype utilise RabbitMQ pour les commandes, les événements et les
+  compensations du parcours de réservation. Le mode HTTP est conservé comme
+  option de comparaison (`RABBITMQ_ENABLED=false`). Les scénarios de coupure et
+  de reprise du broker restent à éprouver.
 
 ## Options écartées
 

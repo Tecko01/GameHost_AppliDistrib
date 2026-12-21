@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { createSagaMessaging } from '../../messaging.mjs'
 
 const identifiantValide = (valeur) =>
   typeof valeur === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(valeur)
@@ -249,7 +250,90 @@ export function createBillingServer({
     }
   })
 
-  server.on('close', () => db.close())
+  let messaging
+  async function setupMessaging(instance) {
+    messaging = instance
+    await messaging.consume(
+      'billing.charge.commands',
+      ['billing.charge'],
+      async (command) => {
+        try {
+          const result = effectuerDebit({
+            operationId: command.operationId,
+            reservationId: command.reservationId,
+            customerId: command.customerId,
+            amount: command.amount,
+          })
+          if (result.body.status === 'charged') {
+            await messaging.publish(
+              'billing.charged',
+              {
+                type: 'billing.charged',
+                reservationId: command.reservationId,
+                operationId: command.operationId,
+                amount: command.amount,
+              },
+              command.reservationId + '-charged',
+            )
+          } else {
+            await messaging.publish(
+              'billing.charge_declined',
+              {
+                type: 'billing.charge_declined',
+                reservationId: command.reservationId,
+                operationId: command.operationId,
+                error: result.body.error,
+              },
+              command.reservationId + '-charge-declined',
+            )
+          }
+        } catch (error) {
+          if (error.status === 409) throw error
+          throw error
+        }
+      },
+    )
+    await messaging.consume(
+      'billing.refund.commands',
+      ['billing.refund'],
+      async (command) => {
+        const result = effectuerRemboursement({
+          operationId: command.operationId,
+          reservationId: command.reservationId,
+          customerId: command.customerId,
+          amount: command.amount,
+        })
+        await messaging.publish(
+          'billing.refunded',
+          {
+            type: 'billing.refunded',
+            reservationId: command.reservationId,
+            operationId: command.operationId,
+            amount: command.amount,
+          },
+          command.reservationId + '-refunded',
+        )
+      },
+    )
+  }
+
+  if (process.env.RABBITMQ_ENABLED === 'true') {
+    createSagaMessaging({
+      url: process.env.RABBITMQ_URL,
+      password: process.env.RABBIT_PASSWORD,
+      onReconnect: setupMessaging,
+    }).then((instance) => {
+      messaging = instance
+      console.log('Facturation connectée à RabbitMQ')
+    }).catch((error) => {
+      console.error('RabbitMQ temporairement indisponible:', error.message)
+    })
+  }
+
+  server.on('close', () => {
+    db.close()
+    messaging?.close().catch(() => {})
+  })
   return server
 }
 

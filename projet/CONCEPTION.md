@@ -137,5 +137,7 @@ Facturation, Location et Hébergement. `BEGIN IMMEDIATE` dans Hébergement prot�
 la dernière capacité dans l’instance testée. Une réplication multi-instance
 d’Hébergement nécessitera un stockage partagé avec arbitrage transactionnel.
 Les allocations sont persistées, mais la progression du jeu reste en mémoire.
-Les appels métier utilisent HTTP pour cette première itération; la migration
-vers RabbitMQ et les tests de reprise du broker restent à faire.
+Le parcours de réservation utilise désormais les commandes et événements
+RabbitMQ décrits dans [l’état du projet](ETAT-DU-PROJET.md). Le mode HTTP reste
+disponible avec `RABBITMQ_ENABLED=false`. Les coupures et reprises du broker
+restent à tester explicitement.

@@ -1,8 +1,11 @@
 FROM node:24-alpine
 WORKDIR /app
+COPY package.json package-lock.json ./
+COPY projet/messaging.mjs ./projet/messaging.mjs
 COPY projet/services/hebergement/server.mjs ./projet/services/hebergement/server.mjs
 COPY duo/jeu.mjs ./duo/jeu.mjs
 COPY duo/index.html ./duo/index.html
+RUN npm ci --ignore-scripts --no-audit --no-fund
 RUN mkdir -p /data && chown node:node /data
 ENV HOST=0.0.0.0 PORT=8083 DATABASE_PATH=/data/hebergement.sqlite
 USER node

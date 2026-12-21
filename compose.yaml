@@ -1,4 +1,21 @@
 services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    user: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tp
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-gamehost-local}
+    ports:
+      - "127.0.0.1:${TP_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${TP_GUI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks: [messages]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 4s
+      timeout: 8s
+      retries: 20
   location:
     build:
       context: .
@@ -10,6 +27,9 @@ services:
       BILLING_URL: http://facturation:8081
       HOSTING_URL: http://hebergement:8083
       PUBLIC_HOSTING_URL: http://127.0.0.1:${HEBERGEMENT_PORT:-3204}
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -17,7 +37,9 @@ services:
     depends_on:
       facturation:
         condition: service_healthy
-    networks: [gamehost]
+      rabbitmq:
+        condition: service_healthy
+    networks: [gamehost, messages]
   facturation:
     build:
       context: .
@@ -26,11 +48,18 @@ services:
       - "127.0.0.1:${BILLING_PORT:-3202}:8081"
     environment:
       INITIAL_BALANCES: '{"Sam":1000,"Lou":1000,"Alex":250}'
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      RABBITMQ_ACK_DELAY_MS: ${RABBITMQ_ACK_DELAY_MS:-0}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: [facturation-data:/data]
-    networks: [gamehost]
+    networks: [gamehost, messages]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
   hebergement:
     build:
       context: .
@@ -39,11 +68,17 @@ services:
       - "127.0.0.1:${HEBERGEMENT_PORT:-3204}:8083"
     environment:
       CAPACITY: ${CAPACITY:-1}
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: [hebergement-data:/data]
-    networks: [gamehost]
+    networks: [gamehost, messages]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
   monolithe:
     profiles: [demo]
     build: .
@@ -55,7 +90,9 @@ services:
     networks: [gamehost]
 networks:
   gamehost:
+  messages:
 volumes:
+  rabbitmq-data:
   location-data:
   facturation-data:
   hebergement-data:

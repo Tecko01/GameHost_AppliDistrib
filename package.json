@@ -13,5 +13,8 @@
     "test:services": "node --test projet/services/facturation/server.test.mjs projet/services/hebergement/server.test.mjs projet/services/location/server.test.mjs",
     "test:docker": "node tests/docker.mjs",
     "test:ui": "node tests/navigateur.cjs"
+  },
+  "dependencies": {
+    "amqplib": "^2.4.4"
   }
 }

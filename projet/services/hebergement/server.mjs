@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { creerPartie } from '../../../duo/jeu.mjs'
+import { createSagaMessaging } from '../../messaging.mjs'
 
 function erreur(code, message, status = 400) {
   return Object.assign(new Error(message), { code, status })
@@ -177,7 +178,71 @@ export function createHostingServer({
     }
   })
 
-  server.on('close', () => db.close())
+  let messaging
+  async function setupMessaging(instance) {
+    messaging = instance
+    await messaging.consume(
+      'hosting.allocate.commands',
+      ['hosting.allocate'],
+      async (command) => {
+        try {
+          const allocation = allocate(command.reservationId, command.delayMs ?? 0)
+          await messaging.publish(
+            'hosting.allocated',
+            {
+              type: 'hosting.allocated',
+              reservationId: command.reservationId,
+              status: allocation.state.status,
+              readyAt: allocation.state.readyAt,
+            },
+            command.reservationId + '-allocated',
+          )
+        } catch (error) {
+          if (error.code === 'capacity_unavailable') {
+            await messaging.publish(
+              'hosting.capacity_refused',
+              {
+                type: 'hosting.capacity_refused',
+                reservationId: command.reservationId,
+                error: { code: error.code, message: error.message },
+              },
+              command.reservationId + '-capacity-refused',
+            )
+          } else if (error.code === 'allocation_closed' || error.code === 'provisioning_failed') {
+            await messaging.publish(
+              'hosting.provisioning_failed',
+              {
+                type: 'hosting.provisioning_failed',
+                reservationId: command.reservationId,
+                error: { code: error.code, message: error.message },
+              },
+              command.reservationId + '-provisioning-failed',
+            )
+          } else {
+            throw error
+          }
+        }
+      },
+    )
+  }
+
+  if (process.env.RABBITMQ_ENABLED === 'true') {
+    createSagaMessaging({
+      url: process.env.RABBITMQ_URL,
+      password: process.env.RABBIT_PASSWORD,
+      onReconnect: setupMessaging,
+    }).then((instance) => {
+      messaging = instance
+      console.log('Hébergement connecté à RabbitMQ')
+    }).catch((error) => {
+      console.error('RabbitMQ temporairement indisponible:', error.message)
+    })
+  }
+
+  server.on('close', () => {
+    db.close()
+    messaging?.close().catch(() => {})
+  })
   return server
 }
 
