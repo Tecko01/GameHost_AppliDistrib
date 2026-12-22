@@ -33,24 +33,33 @@ Si vous avez Node.js 24 et préférez démarrer sans Docker, utilisez `node mono
 
 ## Lancer le projet en trois services
 
-L’espace `projet/services/` contient une première version de la plateforme en trois services métier : Facturation, Location et Hébergement. Depuis la racine, démarrez-les avec :
+L’espace `projet/services/` contient une première version de la plateforme en trois services métier : Facturation, Location et Hébergement. Traefik est leur point d’entrée public local; les ports des services métier ne sont pas publiés sur l’hôte.
+
+Avant le premier démarrage, créez un utilisateur Basic Auth local. Le mot de passe est demandé de façon interactive, puis seul son hash bcrypt est écrit dans `.local/traefik-users` (dossier ignoré par Git) :
+
+```powershell
+New-Item -ItemType Directory -Force .local | Out-Null
+$credential = Get-Credential -Message "Identifiants de la passerelle GameHost"
+$password = $credential.GetNetworkCredential().Password
+$password | docker run --rm -i httpd:2-alpine htpasswd -nBi $credential.UserName | Out-File -Encoding ascii .local\traefik-users
+```
+
+Le compte est partagé par l’API et les URLs de jeu. N’ajoutez pas le fichier d’utilisateurs au dépôt. Ensuite, démarrez la pile depuis la racine :
 
 ```sh
 docker compose up --build
 ```
 
-Location écoute sur `http://127.0.0.1:3201`, Facturation sur `http://127.0.0.1:3202` et Hébergement sur `http://127.0.0.1:3204`. Hébergement possède l’inventaire et arbitre les allocations; Location débite avant de les demander. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
-RabbitMQ est intégré à cette pile : sa console locale écoute sur `http://127.0.0.1:15672` et AMQP sur `127.0.0.1:5672`.
+La passerelle est disponible sur `http://127.0.0.1:8080`. Location possède l’API sous `/api`; les salles et leur jeu sont sous `/rooms`. Hébergement possède l’inventaire et arbitre les allocations; Location débite avant de les demander. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
+Les limites par adresse IP sont de 5 requêtes/s (burst 20) pour l’API et 20 requêtes/s (burst 40) pour le jeu. RabbitMQ reste privé sur le réseau Docker; seule sa console d’administration est liée à `127.0.0.1:15672`.
 
-Un parcours de test rapide après le démarrage :
+Pour tester l’API, fournissez votre nom de compte avec `curl.exe`; il demandera le mot de passe :
 
-```sh
-curl http://127.0.0.1:3201/offers
-curl -X POST http://127.0.0.1:3201/reservations -H "Content-Type: application/json" -d "{\"customerId\":\"Sam\",\"offerId\":\"duo\",\"requestId\":\"essai-1\"}"
-curl "http://127.0.0.1:3201/customers/Sam/reservations"
+```powershell
+curl.exe --user votre-identifiant http://127.0.0.1:8080/api/offers
 ```
 
-Les contrats et configurations sont décrits dans les README de [Facturation](projet/services/facturation/README.md), [Location](projet/services/location/README.md) et [Hébergement](projet/services/hebergement/README.md). Les tests locaux s’exécutent avec `npm run test:services`; le test de reprise après coupure RabbitMQ, qui nécessite Docker, avec `npm run test:rabbitmq`.
+Les détails de la passerelle sont décrits dans [le README Traefik](projet/gateway/README.md). Les contrats et configurations métier sont décrits dans les README de [Facturation](projet/services/facturation/README.md), [Location](projet/services/location/README.md) et [Hébergement](projet/services/hebergement/README.md). Les tests locaux s’exécutent avec `npm run test:services`; le test de reprise après coupure RabbitMQ et de la passerelle, qui nécessite Docker, avec `npm run test:rabbitmq`.
 
 ![Dans la démo, Sam vient de louer la salle Duo. Les deux liens ouvrent la même partie.](docs/partie.png)
 

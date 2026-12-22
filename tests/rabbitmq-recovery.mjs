@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 async function unusedPort() {
   const server = createServer()
@@ -15,14 +18,19 @@ async function unusedPort() {
 }
 
 const project = 'gamehost-recovery-' + randomBytes(5).toString('hex')
-const [locationPort, billingPort, hostingPort, amqpPort, managementPort] =
-  await Promise.all(Array.from({ length: 5 }, unusedPort))
+const [gatewayPort, managementPort] =
+  await Promise.all(Array.from({ length: 2 }, unusedPort))
+const temporaryDirectory = mkdtempSync(join(tmpdir(), 'gamehost-gateway-test-'))
+const authFile = join(temporaryDirectory, 'users')
+const testPassword = 'temporary-gateway-test-password'
+const testPasswordHash = createHash('sha1').update(testPassword).digest('base64')
+writeFileSync(authFile, `gateway-test:{SHA}${testPasswordHash}\n`, { mode: 0o600 })
+const authHeader =
+  'Basic ' + Buffer.from(`gateway-test:${testPassword}`).toString('base64')
 const environment = {
   ...process.env,
-  LOCATION_PORT: locationPort,
-  BILLING_PORT: billingPort,
-  HEBERGEMENT_PORT: hostingPort,
-  TP_AMQP_PORT: amqpPort,
+  GATEWAY_HTTP_PORT: gatewayPort,
+  TRAEFIK_USERS_FILE: authFile.replaceAll('\\', '/'),
   TP_GUI_PORT: managementPort,
   RABBIT_PASSWORD: 'recovery-test-password',
   ROOM_READY_DELAY_MS: '0',
@@ -57,18 +65,32 @@ async function waitFor(description, check, timeoutMs = 90000) {
   throw new Error(`Délai dépassé en attendant ${description}. ${lastError?.message || ''}`)
 }
 
-async function request(url, body) {
+async function request(url, body, authorized = true) {
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(authorized ? { Authorization: authHeader } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(5000),
   })
-  return { status: response.status, body: await response.json() }
+  const contentType = response.headers.get('content-type') || ''
+  return {
+    status: response.status,
+    body: contentType.includes('application/json')
+      ? await response.json()
+      : await response.text(),
+  }
+}
+
+function internalGet(service, url) {
+  const script = `fetch(${JSON.stringify(url)}).then(async response => console.log(JSON.stringify({ status: response.status, body: await response.json() })))`
+  return JSON.parse(compose('exec', '-T', service, 'node', '-e', script))
 }
 
 async function createReservation(customerId, requestId) {
-  return request(`http://127.0.0.1:${locationPort}/reservations`, {
+  return request(`http://127.0.0.1:${gatewayPort}/api/reservations`, {
     customerId,
     offerId: 'duo',
     requestId,
@@ -78,7 +100,7 @@ async function createReservation(customerId, requestId) {
 async function waitForReservation(reservationId, status) {
   return waitFor(`la réservation ${reservationId} à l’état ${status}`, async () => {
     const result = await request(
-      `http://127.0.0.1:${locationPort}/reservations/${reservationId}`,
+      `http://127.0.0.1:${gatewayPort}/api/reservations/${reservationId}`,
     )
     return result.body.status === status ? result.body : undefined
   })
@@ -89,11 +111,15 @@ try {
   composeStarted = true
   compose('up', '--build', '-d', '--wait', '--wait-timeout', '180')
 
-  const baseUrl = `http://127.0.0.1:${locationPort}`
-  await waitFor('la santé de Location', async () => {
-    const result = await request(baseUrl + '/health')
+  const baseUrl = `http://127.0.0.1:${gatewayPort}`
+  await waitFor('la passerelle et la santé de Location', async () => {
+    const result = await request(baseUrl + '/api/health')
     return result.status === 200
   })
+  assert.equal((await request(baseUrl + '/api/offers', undefined, false)).status, 401)
+  const offers = await request(baseUrl + '/api/offers')
+  assert.equal(offers.status, 200)
+  assert.ok(Array.isArray(offers.body.items))
 
   compose('stop', 'rabbitmq')
   const interrupted = await createReservation('Sam', 'network-cut-success')
@@ -102,22 +128,30 @@ try {
 
   compose('restart', 'location')
   await waitFor('le redémarrage de Location', async () => {
-    const result = await request(baseUrl + '/health')
+    const result = await request(baseUrl + '/api/health')
     return result.status === 200
   })
   const stillPending = await request(
-    `${baseUrl}/reservations/${interrupted.body.reservationId}`,
+    `${baseUrl}/api/reservations/${interrupted.body.reservationId}`,
   )
   assert.equal(stillPending.body.status, 'pending_billing')
 
   compose('start', 'rabbitmq')
   const resumed = await waitForReservation(interrupted.body.reservationId, 'ready')
   assert.equal(resumed.status, 'ready')
-  assert.equal((await request(`http://127.0.0.1:${billingPort}/accounts/Sam`)).body.balance, 700)
+  assert.equal(resumed.room.url, `${baseUrl}/rooms/${interrupted.body.reservationId}/`)
   assert.equal(
-    (await request(`http://127.0.0.1:${hostingPort}/rooms/${interrupted.body.reservationId}`))
-      .status,
+    (await internalGet('facturation', 'http://127.0.0.1:8081/accounts/Sam')).body.balance,
+    700,
+  )
+  assert.equal(
+    (await request(`${baseUrl}/rooms/${interrupted.body.reservationId}/`)).status,
     200,
+  )
+  assert.equal(
+    (await request(`${baseUrl}/rooms/${interrupted.body.reservationId}/`, undefined, false))
+      .status,
+    401,
   )
 
   const insufficient = await createReservation('Alex', 'definitive-insufficient-funds')
@@ -127,7 +161,10 @@ try {
     'rejected',
   )
   assert.equal(refusedForFunds.error.code, 'insufficient_funds')
-  assert.equal((await request(`http://127.0.0.1:${billingPort}/accounts/Alex`)).body.balance, 250)
+  assert.equal(
+    (await internalGet('facturation', 'http://127.0.0.1:8081/accounts/Alex')).body.balance,
+    250,
+  )
 
   const capacityRequest = await createReservation('Lou', 'definitive-capacity-refusal')
   assert.ok([202, 409].includes(capacityRequest.status))
@@ -136,19 +173,41 @@ try {
     'rejected',
   )
   assert.equal(refusedForCapacity.error.code, 'capacity_unavailable')
-  assert.equal((await request(`http://127.0.0.1:${billingPort}/accounts/Lou`)).body.balance, 1000)
+  assert.equal(
+    (await internalGet('facturation', 'http://127.0.0.1:8081/accounts/Lou')).body.balance,
+    1000,
+  )
 
   const closed = await request(
-    `${baseUrl}/reservations/${interrupted.body.reservationId}/close`,
+    `${baseUrl}/api/reservations/${interrupted.body.reservationId}/close`,
     { customerId: 'Sam' },
   )
   assert.equal(closed.body.status, 'closed')
+  const burst = await Promise.all(
+    Array.from({ length: 100 }, () =>
+      fetch(baseUrl + '/api/offers', {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ),
+  )
+  assert.ok(burst.some((response) => response.status === 429))
+  const gameBurst = await Promise.all(
+    Array.from({ length: 100 }, () =>
+      fetch(`${baseUrl}/rooms/${interrupted.body.reservationId}/`, {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ),
+  )
+  assert.ok(gameBurst.some((response) => response.status === 429))
   console.log('OK · reprise après coupure RabbitMQ et redémarrage de Location')
   console.log('OK · création réussie, refus pour solde insuffisant et capacité pleine compensée')
+  console.log('OK · Basic Auth, routes Location/Hébergement et limites de débit API/jeu')
 } catch (error) {
   if (composeStarted) {
     try {
-      console.error(compose('logs', '--no-color', '--tail', '80', 'rabbitmq', 'location', 'facturation', 'hebergement'))
+      console.error(compose('logs', '--no-color', '--tail', '80', 'rabbitmq', 'location', 'facturation', 'hebergement', 'traefik'))
     } catch (logError) {
       console.error('Lecture des journaux Compose impossible:', logError.message)
     }
@@ -162,4 +221,5 @@ try {
       console.error('Nettoyage de la pile de test impossible:', error.message)
     }
   }
+  rmSync(temporaryDirectory, { recursive: true, force: true })
 }

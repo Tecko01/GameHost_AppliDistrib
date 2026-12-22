@@ -36,6 +36,6 @@ modes.
 - `PORT` (8083), `HOST` (0.0.0.0)
 - `DATABASE_PATH` (par défaut `./data/hebergement.sqlite`)
 - `CAPACITY` (1)
-- Le port public local est configuré par `HEBERGEMENT_PORT` dans Compose.
+- La passerelle Traefik expose le jeu sous `/rooms`; le port du service n’est pas publié sur l’hôte.
 
 Depuis la racine : `node projet/services/hebergement/server.mjs`.

@@ -43,5 +43,6 @@ utilisent
 - `DATABASE_PATH` (par défaut `./data/location.sqlite`)
 - `ROOM_READY_DELAY_MS` (1800)
 - `BILLING_URL`, `HOSTING_URL`, `PUBLIC_HOSTING_URL`
+- Dans Compose, l’API publique passe par Traefik sous `/api`; les ports internes restent privés.
 
 Depuis la racine : `node projet/services/location/server.mjs`.

@@ -1,7 +1,7 @@
 # État d’avancement du projet
 
-**Mise à jour : 18 décembre 2026**<br>
-**Branche partagée :** `dev-architecture` · **commit :** `79ceff8`
+**Mise à jour :** ajout de la passerelle Traefik<br>
+**Branche partagée :** `dev-architecture`
 
 Ce document résume le prototype réellement présent dans le dépôt. Il distingue
 les éléments implémentés des étapes du TP qui restent à mener. La décision
@@ -15,13 +15,14 @@ Le monolithe fourni est conservé. Un prototype distinct le complète avec
 exactement trois services métier : **Facturation**, **Location** et
 **Hébergement**. Il utilise la variante B : Hébergement possède l’inventaire et
 attribue la capacité; Location débite avant de demander une allocation. Les
-services communiquent en HTTP et s’exécutent sous Docker Compose.
+services s’exécutent sous Docker Compose, communiquent en HTTP et utilisent
+RabbitMQ pour les commandes et événements de la saga. Traefik centralise l’accès
+public local aux routes de Location et d’Hébergement.
 
 Le prototype couvre le parcours d’achat, la préparation et la fermeture d’une
 salle, l’historique, les remboursements compensatoires et le conflit de deux
-acheteurs pour la dernière place. Ce n’est pas encore la version complète de
-toutes les étapes du TP : la saga n’utilise pas encore RabbitMQ et les objectifs
-de performance du vendredi restent à mesurer.
+acheteurs pour la dernière place, ainsi que la reprise d’une commande après une
+coupure RabbitMQ. Les objectifs de performance du vendredi restent à mesurer.
 
 ## Architecture réalisée
 
@@ -70,6 +71,18 @@ Les erreurs interservices utilisent le format
 `{"error":{"code":"...","message":"..."}}`. Un timeout ou une indisponibilité
 n’est pas traité comme un échec définitif.
 
+## Passerelle publique
+
+Traefik écoute uniquement sur `127.0.0.1:8080` par défaut. `/api/*` est
+acheminé vers Location avec retrait du préfixe; `/rooms/*` est acheminé vers
+Hébergement. Les deux routes exigent Basic Auth, retirent l’en-tête
+d’autorisation avant transfert, et limitent le trafic par IP : API 5
+requêtes/s (burst 20), jeu 20 requêtes/s (burst 40). Facturation n’est pas
+connectée au réseau de la passerelle; les ports des services métier et AMQP ne
+sont pas publiés. Le hash bcrypt de l’utilisateur local est conservé dans
+`.local/traefik-users`, ignoré par Git. Voir le
+[guide Traefik](gateway/README.md) pour le créer et démarrer la pile.
+
 ## Échanges RabbitMQ
 
 Le parcours asynchrone utilise l’échange topic durable `gamehost.saga`. Les
@@ -107,9 +120,8 @@ docker compose up --build
 
 Adresses locales par défaut :
 
-- Location : `http://127.0.0.1:3201`
-- Facturation : `http://127.0.0.1:3202`
-- Hébergement : `http://127.0.0.1:3204`
+- Passerelle API/jeu : `http://127.0.0.1:8080`
+- Administration RabbitMQ : `http://127.0.0.1:15672`
 
 Compose crée un réseau privé, un volume de données par service et des
 healthchecks. Le monolithe de démonstration demeure disponible avec
@@ -132,7 +144,9 @@ Le test RabbitMQ démarre une pile Compose isolée, coupe le broker après la
 création d’une commande en attente, redémarre Location pendant la coupure, puis
 relance RabbitMQ. Il vérifie que la réservation aboutit sans double débit, que
 le solde insuffisant est refusé et que le refus de capacité déclenche un
-remboursement. Le test nettoie sa pile à la fin.
+remboursement. Il vérifie aussi l’authentification et les routes de la
+passerelle, puis confirme qu’elle renvoie `429` lorsque les limites API et jeu
+sont dépassées. Le test nettoie sa pile à la fin.
 
 ## Limites actuelles et prochaines étapes
 

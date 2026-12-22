@@ -1,0 +1,48 @@
+http:
+  routers:
+    location-api:
+      entryPoints:
+        - web
+      rule: "Path(`/api`) || PathPrefix(`/api/`)"
+      middlewares:
+        - gamehost-auth
+        - api-rate-limit
+        - api-strip-prefix
+      service: location
+    hosting-rooms:
+      entryPoints:
+        - web
+      rule: "Path(`/rooms`) || PathPrefix(`/rooms/`)"
+      middlewares:
+        - gamehost-auth
+        - game-rate-limit
+      service: hebergement
+  middlewares:
+    gamehost-auth:
+      basicAuth:
+        usersFile: /etc/traefik/usersfile
+        realm: GameHost
+        removeHeader: true
+    api-rate-limit:
+      rateLimit:
+        average: 5
+        period: 1s
+        burst: 20
+    game-rate-limit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 40
+    api-strip-prefix:
+      stripPrefix:
+        prefixes:
+          - /api
+  services:
+    location:
+      loadBalancer:
+        servers:
+          - url: http://location:8080
+    hebergement:
+      loadBalancer:
+        servers:
+          - url: http://hebergement:8083
