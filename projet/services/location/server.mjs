@@ -347,17 +347,21 @@ export function createLocationServer({
         })
         let result
         if (messaging) {
-          await messaging.publish(
-            'billing.charge',
-            {
-              operationId: row.id + '-charge',
-              reservationId: row.id,
-              customerId: row.customer_id,
-              amount: row.price,
-            },
-            row.id + '-charge',
-          )
-          result = await currentSnapshot(row)
+          try {
+            await messaging.publish(
+              'billing.charge',
+              {
+                operationId: row.id + '-charge',
+                reservationId: row.id,
+                customerId: row.customer_id,
+                amount: row.price,
+              },
+              row.id + '-charge',
+            )
+          } catch (error) {
+            console.error('Commande de débit conservée pour reprise:', error.message)
+          }
+          result = await currentSnapshot(getReservation(row.id))
         } else if (process.env.RABBITMQ_ENABLED === 'true') {
           result = await currentSnapshot(row)
         } else {

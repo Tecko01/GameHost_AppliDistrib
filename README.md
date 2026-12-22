@@ -50,7 +50,7 @@ curl -X POST http://127.0.0.1:3201/reservations -H "Content-Type: application/js
 curl "http://127.0.0.1:3201/customers/Sam/reservations"
 ```
 
-Les contrats et configurations sont décrits dans les README de [Facturation](projet/services/facturation/README.md), [Location](projet/services/location/README.md) et [Hébergement](projet/services/hebergement/README.md). Les tests locaux s’exécutent avec `npm run test:services`.
+Les contrats et configurations sont décrits dans les README de [Facturation](projet/services/facturation/README.md), [Location](projet/services/location/README.md) et [Hébergement](projet/services/hebergement/README.md). Les tests locaux s’exécutent avec `npm run test:services`; le test de reprise après coupure RabbitMQ, qui nécessite Docker, avec `npm run test:rabbitmq`.
 
 ![Dans la démo, Sam vient de louer la salle Duo. Les deux liens ouvrent la même partie.](docs/partie.png)
 

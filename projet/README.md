@@ -26,7 +26,8 @@ permet de sélectionner l’ancien parcours HTTP.
 - En M03, ajoutez ici les sources et la configuration pour exécuter votre projet sur un deuxième poste. Le monolithe fourni reste disponible avec le profil Compose `demo`.
 - En M04, montrez un échange réel entre vos programmes.
 - En M05, démontrez une location, une partie à deux et un arrêt. [Le fournisseur de salles](../docs/FOURNISSEUR.md) est disponible si vous souhaitez l’utiliser.
-- À la fin de M05, testez [RabbitMQ](../docs/RABBITMQ.md). Le jour 2, faites circuler les commandes et les événements de la saga par le broker, y compris les compensations. Le jour 3, vérifiez le résultat après une coupure réelle du broker.
+- Pour éprouver la reprise et les compensations RabbitMQ, lancez `npm run test:rabbitmq`; le test arrête le broker, redémarre Location et vérifie le résultat après la reprise.
+- Consultez aussi le laboratoire [RabbitMQ](../docs/RABBITMQ.md) pour les exercices de messages et de broker du TP.
 - Au fil des incidents, gardez une trace des expériences qui vous ont fait changer d’avis.
 
 ## À remplir pour votre partenaire

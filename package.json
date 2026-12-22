@@ -12,6 +12,7 @@
     "test": "node --test tests/monolithe.test.mjs",
     "test:services": "node --test projet/services/facturation/server.test.mjs projet/services/hebergement/server.test.mjs projet/services/location/server.test.mjs",
     "test:docker": "node tests/docker.mjs",
+    "test:rabbitmq": "node tests/rabbitmq-recovery.mjs",
     "test:ui": "node tests/navigateur.cjs"
   },
   "dependencies": {

@@ -14,45 +14,110 @@ export async function createSagaMessaging({
 
   let connection
   let channel
+  let reconnectTimer
+  let connecting = false
+  let stopping = false
+  const api = { publish, consume, close }
 
-  async function open() {
-    connection = await connect(
-      url || {
-        hostname: 'rabbitmq',
-        username,
-        password,
-      },
-    )
-    connection.on('error', () => {})
-    connection.on('close', () => {
-      channel = undefined
-      setTimeout(() => open().then(() => onReconnect?.(api)).catch(retry), 2000)
-    })
-    channel = await connection.createConfirmChannel()
-    await channel.assertExchange(EXCHANGE, 'topic', { durable: true })
+  function scheduleReconnect() {
+    if (stopping || reconnectTimer) return
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined
+      connectAndSetup()
+    }, 2000)
+    reconnectTimer.unref()
   }
 
-  function retry() {
-    setTimeout(() => open().then(() => onReconnect?.(api)).catch(retry), 2000)
+  async function connectAndSetup() {
+    if (stopping || connecting) return
+    connecting = true
+    let nextConnection
+    try {
+      nextConnection = await connect(
+        url || {
+          hostname: 'rabbitmq',
+          username,
+          password,
+        },
+      )
+      if (stopping) {
+        await nextConnection.close()
+        return
+      }
+
+      connection = nextConnection
+      nextConnection.on('error', (error) => {
+        console.error('Erreur de connexion RabbitMQ:', error.message)
+      })
+      nextConnection.on('close', () => {
+        if (connection !== nextConnection) return
+        connection = undefined
+        channel = undefined
+        scheduleReconnect()
+      })
+
+      const nextChannel = await nextConnection.createConfirmChannel()
+      if (connection !== nextConnection) {
+        await nextChannel.close()
+        return
+      }
+      channel = nextChannel
+      nextChannel.on('close', () => {
+        if (channel !== nextChannel || connection !== nextConnection) return
+        channel = undefined
+        nextConnection.close().catch((error) => {
+          console.error('Fermeture de connexion RabbitMQ après perte du canal:', error.message)
+        })
+      })
+      await nextChannel.assertExchange(EXCHANGE, 'topic', { durable: true })
+      await onReconnect?.(api)
+    } catch (error) {
+      console.error('Connexion RabbitMQ impossible; nouvelle tentative prévue:', error.message)
+      if (connection === nextConnection) {
+        connection = undefined
+        channel = undefined
+      }
+      if (nextConnection) {
+        try {
+          await nextConnection.close()
+        } catch (closeError) {
+          console.error('Fermeture de la connexion RabbitMQ échouée:', closeError.message)
+        }
+      }
+      scheduleReconnect()
+    } finally {
+      connecting = false
+    }
   }
 
   async function publish(routeKey, payload, messageId) {
-    await channel.assertExchange(EXCHANGE, 'topic', { durable: true })
-    channel.publish(
+    const activeChannel = channel
+    if (!activeChannel) {
+      throw Object.assign(new Error('RabbitMQ est temporairement indisponible.'), {
+        code: 'messaging_unavailable',
+      })
+    }
+    await activeChannel.assertExchange(EXCHANGE, 'topic', { durable: true })
+    activeChannel.publish(
       EXCHANGE,
       routeKey,
       Buffer.from(JSON.stringify(payload)),
       { persistent: true, messageId, contentType: 'application/json' },
     )
-    await channel.waitForConfirms()
+    await activeChannel.waitForConfirms()
   }
 
   async function consume(queue, routeKeys, handler) {
-    await channel.assertQueue(queue, { durable: true })
+    const consumerChannel = channel
+    if (!consumerChannel)
+      throw Object.assign(new Error('RabbitMQ est temporairement indisponible.'), {
+        code: 'messaging_unavailable',
+      })
+    await consumerChannel.assertQueue(queue, { durable: true })
     for (const routeKey of routeKeys)
-      await channel.bindQueue(queue, EXCHANGE, routeKey)
-    await channel.prefetch(10)
-    await channel.consume(queue, async (delivery) => {
+      await consumerChannel.bindQueue(queue, EXCHANGE, routeKey)
+    await consumerChannel.prefetch(10)
+    await consumerChannel.consume(queue, async (delivery) => {
       if (!delivery) return
       try {
         const payload = JSON.parse(delivery.content.toString())
@@ -61,20 +126,27 @@ export async function createSagaMessaging({
           console.log(`Délai de test avant ACK: ${ackDelayMs} ms (${queue})`)
           await new Promise((resolve) => setTimeout(resolve, ackDelayMs))
         }
-        channel.ack(delivery)
+        consumerChannel.ack(delivery)
       } catch (error) {
         console.error(`Échec du message ${queue}:`, error.message)
-        channel.nack(delivery, false, true)
+        try {
+          consumerChannel.nack(delivery, false, true)
+        } catch (nackError) {
+          console.error(`Impossible de remettre le message ${queue} en file:`, nackError.message)
+        }
       }
     })
   }
 
-  function close() {
-    return connection?.close()
+  async function close() {
+    stopping = true
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    const activeConnection = connection
+    connection = undefined
+    channel = undefined
+    if (activeConnection) await activeConnection.close()
   }
 
-  const api = { publish, consume, close }
-  await open()
-  await onReconnect?.(api)
+  await connectAndSetup()
   return api
 }

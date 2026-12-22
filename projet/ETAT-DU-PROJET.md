@@ -94,7 +94,7 @@ Les repères ci-dessous viennent de [la mission du TP](../docs/MISSION.md).
 | **R4 — échec de fourniture** | Une capacité pleine ou un échec définitif entraîne un remboursement. Une location fermée après utilisation reste facturée. |
 | **R5 — dernière place simultanée** | Testé par deux demandes concurrentes : une seule allocation est accordée et l’autre demande est compensée. |
 | **R6 — salle joignable lorsqu’annoncée prête** | Location n’annonce `ready` qu’après confirmation d’Hébergement; le test vérifie l’endpoint de santé du jeu. |
-| **R7 — historique consultable** | Location conserve les réservations et expose l’historique, y compris les états non terminés. Les tests vérifient que les demandes restent en attente pendant une panne temporaire; la reprise après rétablissement du service reste à tester explicitement. |
+| **R7 — historique consultable** | Location conserve les réservations et expose l’historique, y compris les états non terminés. Le test RabbitMQ vérifie la persistance d’une commande en attente puis sa reprise après redémarrage du broker et de Location. |
 | **R8 — capacité libérée après arrêt** | Hébergement libère l’allocation à l’arrêt confirmé; l’historique demeure. Le test vérifie qu’une salle peut ensuite être réallouée. |
 
 ## Docker et exécution
@@ -122,23 +122,24 @@ Commandes exécutées et réussies :
 
 ```sh
 npm run test:services
+npm run test:rabbitmq
 npm test
 npm run test:docker
 docker compose config --quiet
 ```
 
-Un parcours de bout en bout a également été exécuté dans une pile Compose
-isolée : vérification des healthchecks, réservation et débit, répétition
-idempotente, refus de la dernière capacité avec remboursement, fermeture puis
-nouvelle allocation. Un test dédié vérifie que l’allocation Hébergement
-survit à son redémarrage et qu’elle bloque une seconde attribution.
+Le test RabbitMQ démarre une pile Compose isolée, coupe le broker après la
+création d’une commande en attente, redémarre Location pendant la coupure, puis
+relance RabbitMQ. Il vérifie que la réservation aboutit sans double débit, que
+le solde insuffisant est refusé et que le refus de capacité déclenche un
+remboursement. Le test nettoie sa pile à la fin.
 
 ## Limites actuelles et prochaines étapes
 
-- **RabbitMQ :** les commandes et événements de la saga circulent par RabbitMQ
-  dans le parcours testé; l’ancien parcours HTTP reste sélectionnable en
-  désactivant le broker. Les coupures et reprises du broker restent à éprouver
-  explicitement.
+- **RabbitMQ :** la reprise après arrêt du broker avec commande en attente est
+  testée. Une coupure au milieu d’un traitement non acquitté et des pannes
+  prolongées restent à éprouver; l’ancien parcours HTTP reste sélectionnable
+  avec `RABBITMQ_ENABLED=false`.
 - **Performance :** aucun test de charge n’a encore vérifié le scénario du
   vendredi de la mission (100 commandes/minute et au moins 95 consultations
   rapides sur 100).
