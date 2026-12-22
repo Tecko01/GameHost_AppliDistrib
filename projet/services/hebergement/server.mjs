@@ -1,10 +1,10 @@
-import { createServer } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { creerPartie } from '../../../duo/jeu.mjs'
 import { createSagaMessaging } from '../../messaging.mjs'
+import { createObservedServer, logEvent } from '../../observability/signals.mjs'
 
 function erreur(code, message, status = 400) {
   return Object.assign(new Error(message), { code, status })
@@ -91,30 +91,41 @@ export function createHostingServer({
   }
 
   function allocate(roomId, delayMs) {
-    const result = transact(() => {
-      const existing = db.prepare('SELECT * FROM allocations WHERE room_id = ?').get(roomId)
-      if (existing) {
-        if (existing.status === 'released')
-          throw erreur('allocation_closed', 'Cette allocation a déjà été libérée.', 409)
-        if (existing.status === 'failed')
-          throw erreur('provisioning_failed', 'La salle n’a pas pu être fournie.', 422)
-        return { allocation: existing, created: false }
-      }
+    let result
+    try {
+      result = transact(() => {
+        const existing = db.prepare('SELECT * FROM allocations WHERE room_id = ?').get(roomId)
+        if (existing) {
+          if (existing.status === 'released')
+            throw erreur('allocation_closed', 'Cette allocation a déjà été libérée.', 409)
+          if (existing.status === 'failed')
+            throw erreur('provisioning_failed', 'La salle n’a pas pu être fournie.', 422)
+          return { allocation: existing, created: false }
+        }
 
-      const active = db
-        .prepare("SELECT COUNT(*) AS count FROM allocations WHERE status IN ('preparing', 'ready', 'failed')")
-        .get().count
-      if (active >= capacity)
-        throw erreur('capacity_unavailable', 'Toutes les salles sont occupées.', 409)
+        const active = db
+          .prepare("SELECT COUNT(*) AS count FROM allocations WHERE status IN ('preparing', 'ready', 'failed')")
+          .get().count
+        if (active >= capacity)
+          throw erreur('capacity_unavailable', 'Toutes les salles sont occupées.', 409)
 
-      const readyAt = Date.now() + delayMs
-      db.prepare('INSERT INTO allocations (room_id, status, ready_at) VALUES (?, ?, ?)')
-        .run(roomId, 'preparing', readyAt)
-      return {
-        allocation: { room_id: roomId, status: 'preparing', ready_at: readyAt },
-        created: true,
-      }
-    })
+        const readyAt = Date.now() + delayMs
+        db.prepare('INSERT INTO allocations (room_id, status, ready_at) VALUES (?, ?, ?)')
+          .run(roomId, 'preparing', readyAt)
+        return {
+          allocation: { room_id: roomId, status: 'preparing', ready_at: readyAt },
+          created: true,
+        }
+      })
+    } catch (error) {
+      if (error.code === 'capacity_unavailable')
+        logEvent('hebergement', 'warn', 'hosting.allocation_refused', {
+          reservationId: roomId,
+          reason: error.code,
+          capacity,
+        })
+      throw error
+    }
 
     let room = rooms.get(roomId)
     try {
@@ -123,10 +134,18 @@ export function createHostingServer({
       db.prepare("UPDATE allocations SET status = 'failed' WHERE room_id = ?").run(roomId)
       throw erreur('provisioning_failed', 'La salle n’a pas pu être fournie.', 422)
     }
-    return { state: roomState(roomId, room), created: result.created }
+    const state = roomState(roomId, room)
+    logEvent('hebergement', 'info', 'hosting.allocation_decided', {
+      reservationId: roomId,
+      decision: 'allocated',
+      status: state.status,
+      delayMs,
+      created: result.created,
+    })
+    return { state, created: result.created }
   }
 
-  const server = createServer(async (req, res) => {
+  const server = createObservedServer('hebergement', async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname
       if (req.method === 'GET' && path === '/health')
@@ -171,7 +190,7 @@ export function createHostingServer({
       throw erreur('not_found', 'Route introuvable.', 404)
     } catch (e) {
       if (e.status) return json(res, e.status, { error: { code: e.code, message: e.message } })
-      console.error('Erreur Hébergement:', e.message)
+      logEvent('hebergement', 'error', 'hosting.internal_error', { error: e.message })
       return json(res, 500, {
         error: { code: 'internal_error', message: 'Erreur interne du service Hébergement.' },
       })
@@ -233,9 +252,11 @@ export function createHostingServer({
       onReconnect: setupMessaging,
     }).then((instance) => {
       messaging = instance
-      console.log('Hébergement connecté à RabbitMQ')
+      logEvent('hebergement', 'info', 'rabbitmq.connected')
     }).catch((error) => {
-      console.error('RabbitMQ temporairement indisponible:', error.message)
+      logEvent('hebergement', 'warn', 'rabbitmq.connection_unavailable', {
+        error: error.message,
+      })
     })
   }
 

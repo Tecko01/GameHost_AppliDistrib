@@ -1,10 +1,10 @@
-import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { createSagaMessaging } from '../../messaging.mjs'
+import { createObservedServer, logEvent } from '../../observability/signals.mjs'
 
 const offres = { duo: { id: 'duo', nom: 'Duo', jeu: 'Relais', prix: 300, joueurs: 2 } }
 const identifiantValide = (valeur) =>
@@ -111,7 +111,10 @@ export function createLocationServer({
           else row = getReservation(row.id)
         }
       } catch (e) {
-        console.error('État Hébergement temporairement indisponible:', e.message)
+        logEvent('location', 'warn', 'reservation.hosting_status_unavailable', {
+          reservationId: row.id,
+          error: e.message,
+        })
         row = updateStatus(row.id, 'pending_allocation')
       }
     }
@@ -214,7 +217,10 @@ export function createLocationServer({
       try {
         return currentSnapshot(await rembourserLocation(row))
       } catch (e) {
-        console.error('Remboursement temporairement indisponible:', e.message)
+        logEvent('location', 'warn', 'reservation.refund_unavailable', {
+          reservationId: row.id,
+          error: e.message,
+        })
         return currentSnapshot(getReservation(row.id))
       }
     }
@@ -222,7 +228,10 @@ export function createLocationServer({
       try {
         return currentSnapshot(await libererAllocation(row))
       } catch (e) {
-        console.error('Libération Hébergement temporairement indisponible:', e.message)
+        logEvent('location', 'warn', 'reservation.release_unavailable', {
+          reservationId: row.id,
+          error: e.message,
+        })
         return currentSnapshot(getReservation(row.id))
       }
     }
@@ -230,9 +239,18 @@ export function createLocationServer({
       try {
         const debit = await envoyerFacturation(row)
         row = debit.row
-        if (debit.error) return currentSnapshot(row)
+        if (debit.error) {
+          logEvent('location', 'warn', 'reservation.refused', {
+            reservationId: row.id,
+            reason: debit.error.code,
+          })
+          return currentSnapshot(row)
+        }
       } catch (e) {
-        console.error('Facturation temporairement indisponible:', e.message)
+        logEvent('location', 'warn', 'reservation.billing_unavailable', {
+          reservationId: row.id,
+          error: e.message,
+        })
         return currentSnapshot(getReservation(row.id))
       }
     }
@@ -253,7 +271,10 @@ export function createLocationServer({
           try {
             return currentSnapshot(await rembourserLocation(row))
           } catch (e) {
-            console.error('Remboursement temporairement indisponible:', e.message)
+            logEvent('location', 'warn', 'reservation.refund_unavailable', {
+              reservationId: row.id,
+              error: e.message,
+            })
             return currentSnapshot(getReservation(row.id))
           }
         }
@@ -268,7 +289,10 @@ export function createLocationServer({
           try {
             return currentSnapshot(await rembourserLocation(row))
           } catch (e) {
-            console.error('Remboursement temporairement indisponible:', e.message)
+            logEvent('location', 'warn', 'reservation.refund_unavailable', {
+              reservationId: row.id,
+              error: e.message,
+            })
             return currentSnapshot(getReservation(row.id))
           }
         }
@@ -277,14 +301,17 @@ export function createLocationServer({
           readyAt: body.readyAt,
         })
       } catch (e) {
-        console.error('Hébergement temporairement indisponible:', e.message)
+        logEvent('location', 'warn', 'reservation.hosting_unavailable', {
+          reservationId: row.id,
+          error: e.message,
+        })
         return currentSnapshot(getReservation(row.id))
       }
     }
     return currentSnapshot(getReservation(row.id))
   }
 
-  const server = createServer(async (req, res) => {
+  const server = createObservedServer('location', async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost')
       const path = url.pathname
@@ -359,7 +386,10 @@ export function createLocationServer({
               row.id + '-charge',
             )
           } catch (error) {
-            console.error('Commande de débit conservée pour reprise:', error.message)
+            logEvent('location', 'warn', 'reservation.charge_queued_for_retry', {
+              reservationId: row.id,
+              error: error.message,
+            })
           }
           result = await currentSnapshot(getReservation(row.id))
         } else if (process.env.RABBITMQ_ENABLED === 'true') {
@@ -379,6 +409,23 @@ export function createLocationServer({
                   : 502
         } else if (result.status === 'ready') status = 201
         else if (result.status === 'closed') status = 200
+        logEvent(
+          'location',
+          result.status === 'rejected' ? 'warn' : 'info',
+          result.status === 'rejected'
+            ? 'reservation.refused'
+            : result.status === 'ready'
+              ? 'reservation.ready'
+              : 'reservation.pending',
+          {
+            reservationId: row.id,
+            customerId: row.customer_id,
+            offerId: row.offer_id,
+            reservationStatus: result.status,
+            decision: result.status === 'rejected' ? 'refused' : 'accepted',
+            reason: result.error?.code,
+          },
+        )
         return json(res, status, result)
       }
 
@@ -406,6 +453,10 @@ export function createLocationServer({
         }
         if (!response.ok) throw erreur('hosting_unavailable', 'Arrêt de la salle non confirmé.', 503)
         const closed = updateStatus(row.id, 'closed')
+        logEvent('location', 'info', 'reservation.closed', {
+          reservationId: row.id,
+          customerId: row.customer_id,
+        })
         return json(res, 200, await currentSnapshot(closed))
       }
 
@@ -439,7 +490,7 @@ export function createLocationServer({
       throw erreur('not_found', 'Route introuvable.', 404)
     } catch (e) {
       if (e.status) return json(res, e.status, { error: { code: e.code, message: e.message } })
-      console.error('Erreur Location:', e.message)
+      logEvent('location', 'error', 'location.internal_error', { error: e.message })
       return json(res, 500, {
         error: { code: 'internal_error', message: 'Erreur interne du service Location.' },
       })
@@ -458,6 +509,9 @@ export function createLocationServer({
 
         if (event.type === 'billing.charged' && row.status === 'pending_billing') {
           updateStatus(row.id, 'pending_allocation')
+          logEvent('location', 'info', 'reservation.charge_confirmed', {
+            reservationId: row.id,
+          })
           await messaging.publish(
             'hosting.allocate',
             { reservationId: row.id, delayMs: roomDelayMs },
@@ -468,10 +522,18 @@ export function createLocationServer({
             errorCode: event.error?.code || 'insufficient_funds',
             errorMessage: event.error?.message || 'Solde insuffisant pour cette location.',
           })
+          logEvent('location', 'warn', 'reservation.refused', {
+            reservationId: row.id,
+            reason: event.error?.code || 'insufficient_funds',
+          })
         } else if (event.type === 'billing.refunded') {
           updateStatus(row.id, 'rejected', {
             errorCode: row.error_code,
             errorMessage: row.error_message,
+          })
+          logEvent('location', 'info', 'reservation.refunded', {
+            reservationId: row.id,
+            reason: row.error_code,
           })
         }
       },
@@ -487,10 +549,18 @@ export function createLocationServer({
           updateStatus(row.id, event.status === 'ready' ? 'ready' : 'preparing', {
             readyAt: event.readyAt,
           })
+          logEvent('location', 'info', 'reservation.hosting_allocated', {
+            reservationId: row.id,
+            roomStatus: event.status,
+          })
         } else if (row.status === 'pending_allocation') {
           updateStatus(row.id, 'pending_refund', {
             errorCode: event.error?.code || event.type,
             errorMessage: event.error?.message || event.type,
+          })
+          logEvent('location', 'warn', 'reservation.compensation_started', {
+            reservationId: row.id,
+            reason: event.error?.code || event.type,
           })
           await messaging.publish(
             'billing.refund',
@@ -550,9 +620,11 @@ export function createLocationServer({
       onReconnect: setupMessaging,
     }).then((instance) => {
       messaging = instance
-      console.log('Location connectée à RabbitMQ')
+      logEvent('location', 'info', 'rabbitmq.connected')
     }).catch((error) => {
-      console.error('RabbitMQ temporairement indisponible:', error.message)
+      logEvent('location', 'warn', 'rabbitmq.connection_unavailable', {
+        error: error.message,
+      })
     })
   }
 
@@ -576,13 +648,19 @@ export function createLocationServer({
               amount: row.price,
             },
             row.id + '-charge',
-          ).catch((e) => console.error('Reprise du débit différée:', e.message))
+          ).catch((e) => logEvent('location', 'warn', 'reservation.charge_retry_failed', {
+            reservationId: row.id,
+            error: e.message,
+          }))
         } else if (row.status === 'pending_allocation') {
           messaging.publish(
             'hosting.allocate',
             { reservationId: row.id, delayMs: roomDelayMs },
             row.id + '-allocate',
-          ).catch((e) => console.error('Reprise de l’allocation différée:', e.message))
+          ).catch((e) => logEvent('location', 'warn', 'reservation.allocation_retry_failed', {
+            reservationId: row.id,
+            error: e.message,
+          }))
         } else if (row.status === 'pending_refund') {
           messaging.publish(
             'billing.refund',
@@ -593,11 +671,17 @@ export function createLocationServer({
               amount: row.price,
             },
             row.id + '-refund',
-          ).catch((e) => console.error('Reprise du remboursement différée:', e.message))
+          ).catch((e) => logEvent('location', 'warn', 'reservation.refund_retry_failed', {
+            reservationId: row.id,
+            error: e.message,
+          }))
         }
       } else {
         traiterReservation(row).catch((e) => {
-          console.error('Reprise de location différée:', e.message)
+          logEvent('location', 'warn', 'reservation.retry_failed', {
+            reservationId: row.id,
+            error: e.message,
+          })
         })
       }
     }

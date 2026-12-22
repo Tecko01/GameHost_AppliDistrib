@@ -18,8 +18,8 @@ async function unusedPort() {
 }
 
 const project = 'gamehost-recovery-' + randomBytes(5).toString('hex')
-const [gatewayPort, managementPort] =
-  await Promise.all(Array.from({ length: 2 }, unusedPort))
+const [gatewayPort, grafanaPort, managementPort] =
+  await Promise.all(Array.from({ length: 3 }, unusedPort))
 const temporaryDirectory = mkdtempSync(join(tmpdir(), 'gamehost-gateway-test-'))
 const authFile = join(temporaryDirectory, 'users')
 const testPassword = 'temporary-gateway-test-password'
@@ -27,13 +27,17 @@ const testPasswordHash = createHash('sha1').update(testPassword).digest('base64'
 writeFileSync(authFile, `gateway-test:{SHA}${testPasswordHash}\n`, { mode: 0o600 })
 const authHeader =
   'Basic ' + Buffer.from(`gateway-test:${testPassword}`).toString('base64')
+const grafanaAuthorization =
+  'Basic ' + Buffer.from('admin:admin').toString('base64')
 const environment = {
   ...process.env,
   GATEWAY_HTTP_PORT: gatewayPort,
+  GRAFANA_PORT: grafanaPort,
   TRAEFIK_USERS_FILE: authFile.replaceAll('\\', '/'),
   TP_GUI_PORT: managementPort,
   RABBIT_PASSWORD: 'recovery-test-password',
   ROOM_READY_DELAY_MS: '0',
+  RABBITMQ_ACK_DELAY_MS: '300',
   CAPACITY: '1',
   RABBITMQ_ENABLED: 'true',
 }
@@ -41,7 +45,7 @@ const environment = {
 function compose(...args) {
   return execFileSync('docker', ['compose', '-p', project, ...args], {
     encoding: 'utf8',
-    timeout: 240000,
+    timeout: 600000,
     windowsHide: true,
     env: environment,
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -82,6 +86,13 @@ async function request(url, body, authorized = true) {
       ? await response.json()
       : await response.text(),
   }
+}
+
+async function grafanaRequest(path) {
+  return fetch(`http://127.0.0.1:${grafanaPort}${path}`, {
+    headers: { Authorization: grafanaAuthorization },
+    signal: AbortSignal.timeout(5000),
+  })
 }
 
 function internalGet(service, url) {
@@ -183,6 +194,41 @@ try {
     { customerId: 'Sam' },
   )
   assert.equal(closed.body.status, 'closed')
+  let observedSignals
+  await waitFor('l’ingestion des métriques, traces et journaux dans Grafana', async () => {
+    const metricResponse = await grafanaRequest(
+      '/api/datasources/proxy/uid/prometheus/api/v1/label/__name__/values',
+    )
+    const traceResponse = await grafanaRequest(
+      '/api/datasources/proxy/uid/tempo/api/search?limit=20&tags=service.name%3Dlocation',
+    )
+    const logStart = String(BigInt(Date.now() - 10 * 60 * 1000) * 1_000_000n)
+    const logEnd = String(BigInt(Date.now()) * 1_000_000n)
+    const logQuery = new URLSearchParams({
+      query: '{service_name=~".+"} |= "reservation"',
+      limit: '20',
+      start: logStart,
+      end: logEnd,
+    })
+    const logResponse = await grafanaRequest(
+      '/api/datasources/proxy/uid/loki/loki/api/v1/query_range?' + logQuery,
+    )
+    if (!metricResponse.ok || !traceResponse.ok || !logResponse.ok)
+      throw new Error(
+        `Grafana API HTTP ${metricResponse.status}/${traceResponse.status}/${logResponse.status}`,
+      )
+    const metricNames = (await metricResponse.json()).data || []
+    const traces = (await traceResponse.json()).traces || []
+    const logs = (await logResponse.json()).data?.result || []
+    observedSignals = {
+      metric: metricNames.some((name) => name.includes('gamehost_messaging_consumer_duration')),
+      traces: traces.length > 0,
+      logs: logs.length > 0,
+    }
+    if (observedSignals.metric && observedSignals.traces && observedSignals.logs)
+      return observedSignals
+    throw new Error('Signaux incomplets : ' + JSON.stringify(observedSignals))
+  }, 60000)
   const burst = await Promise.all(
     Array.from({ length: 100 }, () =>
       fetch(baseUrl + '/api/offers', {
@@ -204,10 +250,11 @@ try {
   console.log('OK · reprise après coupure RabbitMQ et redémarrage de Location')
   console.log('OK · création réussie, refus pour solde insuffisant et capacité pleine compensée')
   console.log('OK · Basic Auth, routes Location/Hébergement et limites de débit API/jeu')
+  console.log('OK · métriques, traces et journaux de décision visibles dans Grafana')
 } catch (error) {
   if (composeStarted) {
     try {
-      console.error(compose('logs', '--no-color', '--tail', '80', 'rabbitmq', 'location', 'facturation', 'hebergement', 'traefik'))
+      console.error(compose('logs', '--no-color', '--tail', '80', 'rabbitmq', 'location', 'facturation', 'hebergement', 'traefik', 'otel-lgtm'))
     } catch (logError) {
       console.error('Lecture des journaux Compose impossible:', logError.message)
     }

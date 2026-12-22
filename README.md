@@ -52,6 +52,7 @@ docker compose up --build
 
 La passerelle est disponible sur `http://127.0.0.1:8080`. Location possède l’API sous `/api`; les salles et leur jeu sont sous `/rooms`. Hébergement possède l’inventaire et arbitre les allocations; Location débite avant de les demander. L’historique est servi par Location. Pour lancer aussi la démo monolithique, ajoutez `--profile demo`.
 Les limites par adresse IP sont de 5 requêtes/s (burst 20) pour l’API et 20 requêtes/s (burst 40) pour le jeu. RabbitMQ reste privé sur le réseau Docker; seule sa console d’administration est liée à `127.0.0.1:15672`.
+Grafana LGTM est disponible localement sur `http://127.0.0.1:3000`; le [guide d’observabilité](docs/OBSERVABILITE.md) explique comment repérer une période lente, retrouver la trace et lire la décision métier dans les journaux.
 
 Pour tester l’API, fournissez votre nom de compte avec `curl.exe`; il demandera le mot de passe :
 

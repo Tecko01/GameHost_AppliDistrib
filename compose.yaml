@@ -27,6 +27,14 @@ services:
       RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
       RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      OTEL_SERVICE_NAME: location
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -36,7 +44,9 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    networks: [gamehost, backend, messages]
+      otel-lgtm:
+        condition: service_started
+    networks: [gamehost, backend, messages, telemetry]
   facturation:
     build:
       context: .
@@ -47,14 +57,24 @@ services:
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
       RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
       RABBITMQ_ACK_DELAY_MS: ${RABBITMQ_ACK_DELAY_MS:-0}
+      OTEL_SERVICE_NAME: facturation
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: [facturation-data:/data]
-    networks: [backend, messages]
+    networks: [backend, messages, telemetry]
     depends_on:
       rabbitmq:
         condition: service_healthy
+      otel-lgtm:
+        condition: service_started
   hebergement:
     build:
       context: .
@@ -64,14 +84,31 @@ services:
       RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
       RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
       RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      OTEL_SERVICE_NAME: hebergement
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: [hebergement-data:/data]
-    networks: [gamehost, backend, messages]
     depends_on:
       rabbitmq:
         condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+    networks: [gamehost, backend, messages, telemetry]
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    expose: ["4317", "4318"]
+    volumes: [observability-data:/data]
+    networks: [telemetry, observability]
   traefik:
     image: traefik:v3.6
     command:
@@ -114,9 +151,13 @@ networks:
   backend:
     internal: true
   messages:
+  telemetry:
+    internal: true
+  observability:
 volumes:
   rabbitmq-data:
   location-data:
   facturation-data:
   hebergement-data:
   demo-data:
+  observability-data:

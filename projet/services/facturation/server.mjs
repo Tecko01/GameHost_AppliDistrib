@@ -1,9 +1,9 @@
-import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createSagaMessaging } from '../../messaging.mjs'
+import { createObservedServer, logEvent } from '../../observability/signals.mjs'
 
 const identifiantValide = (valeur) =>
   typeof valeur === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(valeur)
@@ -98,7 +98,7 @@ export function createBillingServer({
     if (prior)
       throw erreur('reservation_already_charged', 'Cette réservation possède déjà une opération de débit.', 409)
 
-    return transact(() => {
+    const result = transact(() => {
       const account = db
         .prepare('SELECT balance FROM accounts WHERE customer_id = ?')
         .get(demande.customerId)
@@ -139,6 +139,19 @@ export function createBillingServer({
       )
       return { status: charged ? 201 : 409, body }
     })
+    logEvent(
+      'facturation',
+      result.body.status === 'charged' ? 'info' : 'warn',
+      'billing.charge_decided',
+      {
+        reservationId: demande.reservationId,
+        customerId: demande.customerId,
+        amount: demande.amount,
+        decision: result.body.status === 'charged' ? 'charged' : 'declined',
+        reason: result.body.error?.code,
+      },
+    )
+    return result
   }
 
   function effectuerRemboursement(demande) {
@@ -157,7 +170,7 @@ export function createBillingServer({
     if (prior)
       throw erreur('already_refunded', 'Cette réservation a déjà été remboursée.', 409)
 
-    return transact(() => {
+    const result = transact(() => {
       const account = db
         .prepare('SELECT balance FROM accounts WHERE customer_id = ?')
         .get(demande.customerId)
@@ -188,6 +201,12 @@ export function createBillingServer({
       )
       return { status: 201, body }
     })
+    logEvent('facturation', 'info', 'billing.refund_completed', {
+      reservationId: demande.reservationId,
+      customerId: demande.customerId,
+      amount: demande.amount,
+    })
+    return result
   }
 
   async function lireDemande(req) {
@@ -203,7 +222,7 @@ export function createBillingServer({
     }
   }
 
-  const server = createServer(async (req, res) => {
+  const server = createObservedServer('facturation', async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname
       if (req.method === 'GET' && path === '/health')
@@ -243,7 +262,7 @@ export function createBillingServer({
       throw erreur('not_found', 'Route introuvable.', 404)
     } catch (e) {
       if (e.status) return json(res, e.status, { error: { code: e.code, message: e.message } })
-      console.error('Erreur Facturation:', e.message)
+      logEvent('facturation', 'error', 'billing.internal_error', { error: e.message })
       return json(res, 500, {
         error: { code: 'internal_error', message: 'Erreur interne du service Facturation.' },
       })
@@ -324,9 +343,11 @@ export function createBillingServer({
       onReconnect: setupMessaging,
     }).then((instance) => {
       messaging = instance
-      console.log('Facturation connectée à RabbitMQ')
+      logEvent('facturation', 'info', 'rabbitmq.connected')
     }).catch((error) => {
-      console.error('RabbitMQ temporairement indisponible:', error.message)
+      logEvent('facturation', 'warn', 'rabbitmq.connection_unavailable', {
+        error: error.message,
+      })
     })
   }
 
