@@ -10,8 +10,15 @@
     "verifier": "node outils/verifier.mjs",
     "agent": "node infrastructure/agent.mjs",
     "test": "node --test tests/monolithe.test.mjs",
-    "test:services": "node --test projet/services/facturation/server.test.mjs projet/services/location/server.test.mjs",
+    "test:services": "node --test projet/services/facturation/server.test.mjs projet/services/hebergement/server.test.mjs projet/services/location/server.test.mjs",
     "test:docker": "node tests/docker.mjs",
+    "test:rabbitmq": "node tests/rabbitmq-recovery.mjs",
     "test:ui": "node tests/navigateur.cjs"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "^0.85.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "amqplib": "^2.4.4"
   }
 }

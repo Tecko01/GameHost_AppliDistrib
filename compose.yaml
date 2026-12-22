@@ -1,16 +1,40 @@
 services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    user: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tp
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-gamehost-local}
+    ports:
+      - "127.0.0.1:${TP_GUI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks: [messages]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 4s
+      timeout: 8s
+      retries: 20
   location:
     build:
       context: .
       dockerfile: projet/services/location/Dockerfile
-    ports:
-      - "127.0.0.1:${LOCATION_PORT:-3201}:8080"
     environment:
-      CAPACITY: ${CAPACITY:-1}
       ROOM_READY_DELAY_MS: ${ROOM_READY_DELAY_MS:-1800}
       BILLING_URL: http://facturation:8081
       HOSTING_URL: http://hebergement:8083
-      PUBLIC_HOSTING_URL: http://127.0.0.1:${HEBERGEMENT_PORT:-3204}
+      PUBLIC_HOSTING_URL: http://127.0.0.1:${GATEWAY_HTTP_PORT:-8080}
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      OTEL_SERVICE_NAME: location
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -18,29 +42,100 @@ services:
     depends_on:
       facturation:
         condition: service_healthy
-    networks: [gamehost]
+      rabbitmq:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+    networks: [gamehost, backend, messages, telemetry]
   facturation:
     build:
       context: .
       dockerfile: projet/services/facturation/Dockerfile
-    ports:
-      - "127.0.0.1:${BILLING_PORT:-3202}:8081"
     environment:
       INITIAL_BALANCES: '{"Sam":1000,"Lou":1000,"Alex":250}'
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      RABBITMQ_ACK_DELAY_MS: ${RABBITMQ_ACK_DELAY_MS:-0}
+      OTEL_SERVICE_NAME: facturation
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes: [facturation-data:/data]
-    networks: [gamehost]
+    networks: [backend, messages, telemetry]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
   hebergement:
     build:
       context: .
       dockerfile: projet/services/hebergement/Dockerfile
-    ports:
-      - "127.0.0.1:${HEBERGEMENT_PORT:-3204}:8083"
+    environment:
+      CAPACITY: ${CAPACITY:-1}
+      RABBITMQ_ENABLED: ${RABBITMQ_ENABLED:-true}
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:-gamehost-local}
+      RABBITMQ_URL: amqp://tp:${RABBIT_PASSWORD:-gamehost-local}@rabbitmq:5672
+      OTEL_SERVICE_NAME: hebergement
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    volumes: [hebergement-data:/data]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+    networks: [gamehost, backend, messages, telemetry]
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    expose: ["4317", "4318"]
+    volumes: [observability-data:/data]
+    networks: [telemetry, observability]
+  traefik:
+    image: traefik:v3.6
+    command:
+      - "--entrypoints.web.address=:8080"
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      - "--providers.file.watch=true"
+      - "--api.dashboard=false"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+    ports:
+      - "127.0.0.1:${GATEWAY_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./projet/gateway/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - type: bind
+        source: ${TRAEFIK_USERS_FILE:-./.local/traefik-users}
+        target: /etc/traefik/usersfile
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      location:
+        condition: service_healthy
+      hebergement:
+        condition: service_healthy
     networks: [gamehost]
   monolithe:
     profiles: [demo]
@@ -53,7 +148,16 @@ services:
     networks: [gamehost]
 networks:
   gamehost:
+  backend:
+    internal: true
+  messages:
+  telemetry:
+    internal: true
+  observability:
 volumes:
+  rabbitmq-data:
   location-data:
   facturation-data:
+  hebergement-data:
   demo-data:
+  observability-data:

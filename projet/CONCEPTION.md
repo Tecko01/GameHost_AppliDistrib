@@ -50,40 +50,43 @@ Pour chaque échange important, copier et compléter le tableau.
 
 _Quelle hypothèse les faits confirment-ils ou contredisent-ils ? Quelle autre mesure serait nécessaire ?_
 
-## Variante de travail retenue · Facturation, Location, Hébergement
+## Variante retenue · Facturation, Location, Hébergement
 
-La version actuelle suit la variante A : **Location** décide de l’allocation
-commerciale de la capacité; **Hébergement** décide si la salle technique est
-prête et confirme son arrêt.
+L’ADR [ADR-001](decisions/ADR-001-capacite-hebergement.md) retient la
+variante B : **Hébergement** possède et arbitre la capacité; **Location**
+débite d’abord, puis demande l’allocation. Le composant Relais réutilise
+`duo/jeu.mjs` et est hébergé par Hébergement; il n’ajoute pas de quatrième
+service.
 
 | Service | Décisions | Données possédées |
 | --- | --- | --- |
 | **Facturation** | Solde suffisant, débit et remboursement idempotents | Comptes, soldes et journal financier |
-| **Location** | Offre/prix accepté, réservation, capacité commerciale et historique | Offres, capacité, locations, instantané du prix et historique |
-| **Hébergement** | Préparation effective d’une salle et confirmation de son arrêt | Identifiant de salle, état technique et progression Relais en mémoire |
-
-Le composant de jeu réutilise `duo/jeu.mjs`. Il est hébergé par le service
-Hébergement et n’ajoute pas de quatrième service.
+| **Location** | Offre/prix accepté, création et suivi des réservations | Offres, locations, instantané du prix et historique |
+| **Hébergement** | Allocation atomique de capacité, disponibilité, état prêt et arrêt effectif | Capacité, allocations, identifiants et états des salles |
 
 ### Échanges principaux
 
 1. Le client envoie `POST /reservations` à Location avec `customerId`,
-   `offerId` et `requestId`.
-2. Location vérifie de manière atomique la capacité, crée la réservation et
-   fige le prix de l’offre.
-3. Location demande le débit à Facturation avec `POST /charges`.
-4. Après confirmation du débit, Location demande à Hébergement de créer la
-   salle avec `POST /rooms/{reservationId}`.
-5. Location annonce `ready` et le lien du jeu uniquement après confirmation
-   d’Hébergement. Elle conserve l’historique via
-   `GET /customers/{customerId}/reservations`.
-6. La fermeture passe par Location, qui demande `DELETE /rooms/{reservationId}`
-   et ne libère la capacité qu’après la confirmation d’arrêt.
+   `offerId` et `requestId`. Location crée l’identifiant de réservation et fige
+   le prix; elle ne décide pas de la capacité.
+2. Location demande le débit à Facturation avec `POST /charges`. Solde
+   insuffisant : aucun appel d’allocation n’est envoyé.
+3. Après confirmation du débit, Location demande l’allocation à Hébergement
+   avec `POST /rooms/{reservationId}`. Hébergement arbitre la capacité dans une
+   transaction atomique.
+4. Si l’allocation est acceptée, Hébergement fournit l’état de préparation;
+   Location n’annonce `ready` et le lien qu’après confirmation de disponibilité.
+5. Si la capacité est occupée ou si la fourniture échoue définitivement,
+   Location demande un remboursement idempotent. Si une allocation existe,
+   Location attend aussi sa libération confirmée avant de terminer l’échec.
+6. La fermeture passe par Location, qui demande
+   `DELETE /rooms/{reservationId}`. Hébergement arrête la salle, puis libère la
+   capacité; la location reste facturée et dans l’historique.
+7. Location sert `GET /customers/{customerId}/reservations`.
 
-Si Facturation ou Hébergement est temporairement indisponible, la réservation
-reste en attente et retient la capacité. Elle est réessayée avec les mêmes
-identifiants idempotents. Conformément à la consigne validée, aucune expiration
-automatique ne libère la réservation en attente.
+Si un service est temporairement indisponible, Location conserve l’état de la
+saga et réessaie sans expiration automatique. Un débit déjà confirmé n’est pas
+répété; une demande d’allocation possède le même identifiant lors des reprises.
 
 ### Contrats REST de la première itération
 
@@ -95,10 +98,11 @@ Content-Type: application/json
 ```
 
 `201` signifie que la salle est prête; `202` indique une attente ou une
-préparation; `402` indique un solde insuffisant; `409` signale une capacité
-occupée ou la réutilisation d’une clé pour une autre offre. Une demande répétée
-avec le même `customerId` et `requestId` retrouve la même location. Le client
-ne fournit jamais le prix.
+préparation; `402` indique un solde insuffisant; `409` indique une capacité
+occupée après compensation ou la réutilisation d’une clé pour une autre offre;
+`502` indique un échec définitif d’Hébergement compensé par un remboursement.
+Une demande répétée avec le même `customerId` et `requestId` retrouve la même
+location. Le client ne fournit jamais le prix.
 
 Facturation reçoit le montant calculé par Location :
 
@@ -116,7 +120,10 @@ Facturation reçoit le montant calculé par Location :
 Facturation expose `GET /accounts/{customerId}`, `POST /charges` et
 `POST /refunds`. Hébergement expose `POST /rooms/{roomId}`,
 `GET /rooms/{roomId}`, `DELETE /rooms/{roomId}` et les routes de jeu
-`/rooms/{roomId}/...`. Les erreurs suivent
+`/rooms/{roomId}/...`. `409 capacity_unavailable` signifie que l’allocation
+atomique a échoué; `422 provisioning_failed` désigne un échec définitif de
+fourniture. Une indisponibilité ou un timeout ne vaut pas échec définitif. Les
+erreurs suivent
 `{"error":{"code":"...","message":"..."}}`.
 
 L’historique est conservé dans Location pour rester à exactement trois
@@ -126,9 +133,11 @@ l’objectif du vendredi reste à mesurer.
 ### Limites connues de cette version
 
 Compose lance une instance de chaque service, avec une base SQLite propre à
-Facturation et à Location. `BEGIN IMMEDIATE` protège la dernière capacité dans
-l’instance Location testée. Une réplication multi-instance de Location
-nécessitera un stockage partagé avec arbitrage transactionnel. Hébergement
-conserve la progression du jeu en mémoire; un redémarrage peut interrompre une
-partie. Les appels métier utilisent HTTP pour cette première itération; la
-migration vers RabbitMQ et les tests de reprise du broker restent à faire.
+Facturation, Location et Hébergement. `BEGIN IMMEDIATE` dans Hébergement protège
+la dernière capacité dans l’instance testée. Une réplication multi-instance
+d’Hébergement nécessitera un stockage partagé avec arbitrage transactionnel.
+Les allocations sont persistées, mais la progression du jeu reste en mémoire.
+Le parcours de réservation utilise désormais les commandes et événements
+RabbitMQ décrits dans [l’état du projet](ETAT-DU-PROJET.md). Le mode HTTP reste
+disponible avec `RABBITMQ_ENABLED=false`. Les coupures et reprises du broker
+restent à tester explicitement.

@@ -26,6 +26,14 @@ Les demandes de débit et de remboursement ont la forme suivante :
 Le remboursement exige la même réservation, le même compte et le montant exact
 du débit confirmé. Les erreurs utilisent `{"error":{"code":"...","message":"..."}}`.
 
+## Messages RabbitMQ
+
+Quand `RABBITMQ_ENABLED=true`, Facturation consomme les commandes
+`billing.charge` et `billing.refund`, puis publie respectivement
+`billing.charged` ou `billing.charge_declined`, et `billing.refunded`.
+Les opérations utilisent les mêmes identifiants stables et le même stockage que
+les routes HTTP.
+
 ## Configuration et exécution
 
 - `PORT` (8081), `HOST` (0.0.0.0)
